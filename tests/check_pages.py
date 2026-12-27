@@ -12,7 +12,8 @@ def check_site(page_url, checksums):
     origin = urlsplit(base)
     files = {path.removeprefix("*"): digest for digest, path in
              (line.split(maxsplit=1) for line in checksums.splitlines() if line.strip())}
-    required = {"index.html", "demo.js", "config.js", "docs/coverage.html",
+    required = {"index.html", "demo.js", "config.js", "manifest.webmanifest",
+                "sw.js", "pwa.js", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "docs/coverage.html",
                 "docs/lakes.csv", "vendor/pmtiles.js", "vendor/maplibre-gl.js"}
     if not required <= files.keys():
         raise ValueError("Missing viewer files in build manifest")

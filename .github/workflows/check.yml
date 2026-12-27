@@ -26,3 +26,7 @@ jobs:
           python -m unittest -v
           python tests/compare.py
           git diff --exit-code -- web/lakes.js
+      - name: Check phone layouts and offline launch in Chrome
+        run: |
+          npm install --no-save --ignore-scripts --package-lock=false playwright-core@1.56.1
+          node tests/mobile.mjs
