@@ -1,0 +1,58 @@
+name: Publish viewer to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build and test viewer
+        run: |
+          npm run build
+          npm test
+          git diff --exit-code -- web/lakes.js
+      - name: Stage public files
+        run: |
+          mkdir -p _site/{docs,licenses,vendor}
+          cp web/index.html web/*.js web/pale.json _site/
+          cp web/licenses/*.txt _site/licenses/
+          cp web/vendor/{maplibre-gl.js,maplibre-gl.css,LICENSE.txt,pmtiles.js} _site/vendor/
+          cp docs/{coverage.html,lakes.csv} _site/docs/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

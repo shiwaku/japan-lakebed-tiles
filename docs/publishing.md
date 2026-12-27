@@ -6,6 +6,12 @@ PMTiles はカタログ用の R2 に配置済み。地図だけを別途配信�
 
 静的サイトに `*.pmtiles`、作業ディレクトリ、認証情報を含めない。サイトを別のオリジンで公開した場合はブラウザで実際の公開元から HTTP Range と CORS を確認する。`publish_r2.py --check` が送る Origin はローカルの `http://127.0.0.1:8765`。
 
+## GitHub Pages
+
+[3D 地図](https://shiwaku.github.io/japan-lakebed-tiles/)と[対象地域の検索用地図](https://shiwaku.github.io/japan-lakebed-tiles/docs/coverage.html)を配信する。初回のみ、リポジトリの Settings → Pages → Build and deployment → Source で GitHub Actions を選択する。
+
+`main` へのプッシュで [Pages ワークフロー](../.github/workflows/pages.yml) がビルドとテストを実行し、地図・ライセンス・検索用 HTML と CSV を `_site/` に集めて公開する。再配信は Actions → Publish viewer to GitHub Pages → Run workflow から `main` を選ぶ。湖底標高は R2 から読み込むため、Pages の更新で PMTiles を再生成・上書きすることはない。
+
 ## shi-works-catalog への新規配置
 
 `jp-gsi/lakebed/jp-gsi-lakebed.pmtiles` を `shi-works-catalog` バケットに 1 件だけ配置する。公開済みの同名ファイルは更新できない。`--publish` は新規配置専用。手元の AWS CLI の専用プロファイル `r2-shiworks-catalog` に R2 の S3 エンドポイントが設定されている環境で実行する。認証情報とアカウント ID はリポジトリに保存しない。

@@ -2,13 +2,13 @@
 
 国土地理院の湖水深タイルと基準水面標高タイルから、日本の **67 湖沼の湖底標高**を計算し、1 つの PMTiles にまとめます。付属の地図では周囲の山から湖底までを一続きの立体地形として表示し、水深と湖底標高を切り替えて比較できます。
 
-[全国版 PMTiles をダウンロード（約 9.3 MB）](https://catalog.shi-works.com/jp-gsi/lakebed/jp-gsi-lakebed.pmtiles) · [対象地域](docs/coverage.md) · [湖沼一覧 CSV](docs/lakes.csv) · [地図の使い方](docs/viewer.md)
+[3D 地図を開く](https://shiwaku.github.io/japan-lakebed-tiles/) · [湖沼を検索](https://shiwaku.github.io/japan-lakebed-tiles/docs/coverage.html) · [全国版 PMTiles をダウンロード（約 9.3 MB）](https://catalog.shi-works.com/jp-gsi/lakebed/jp-gsi-lakebed.pmtiles) · [対象地域](docs/coverage.md) · [湖沼一覧 CSV](docs/lakes.csv) · [地図の使い方](docs/viewer.md)
 
 ![田沢湖の湖底と周辺地形。湖底を水深に応じた青色、陸域を標高に応じた段彩で表示](docs/images/tazawa.png)
 
 田沢湖の確認点では、基準水面の標高 249.00 m から水深 423.39 m を引いた **−174.39 m** が湖底標高です。図は国土地理院の湖水深・基準水面標高タイルと最適化ベクトルタイル（淡色地図）、[Mapterhorn Terrain](https://mapterhorn.com/attribution/) を加工して作成しました。高さは 1.5 倍に強調しています。
 
-## 地図を開く
+## 手元で地図を起動する
 
 Python 3.12、Node.js 24 と npm を使用します。リポジトリ直下で次のコマンドを実行してください。Windows PowerShell の例です。
 
@@ -57,7 +57,7 @@ python3 -m venv .venv
 
 | 目的 | ガイド | 関連ファイル |
 |---|---|---|
-| 対象の湖を調べる | [対象地域](docs/coverage.md) · [検索用地図](docs/coverage.html) | `docs/lakes.csv` |
+| 対象の湖を調べる | [対象地域](docs/coverage.md) · [検索用地図](https://shiwaku.github.io/japan-lakebed-tiles/docs/coverage.html) | `docs/lakes.csv` |
 | 地形を表示する | [地図と段彩の設定](docs/viewer.md) | `web/`、`prepare.py`、`serve.py` |
 | 元タイルから再生成する | [変換・精度検査・テスト](docs/generation.md) | `lakebed.py`、`verify.py`、`build_levels.py`、`tests/` |
 | 配信を管理する | [静的サイトと R2](docs/publishing.md) | `publish_r2.py` |
