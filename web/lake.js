@@ -160,7 +160,10 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const match = /^lakebed:\/\/(?:(depth|elevation)\/)?(live|static|base)\/(\d+)\/(\d+)\/(\d+)$/.exec(address);
     if (!match) throw Error('不正なタイル URL');
     const [, metric, mode, z, x, y] = match;
-    const bounds=query && new URLSearchParams(query).get('range');
+    const params=new URLSearchParams(query);
+    const bounds=params.get('range');
+    const relief=params.get('relief') || 'auto';
+    if (!['auto','weak','normal','strong','off'].includes(relief)) throw Error('陸域の陰影が不正です');
     const ranges=bounds ? bounds.split(',').map(Number) : null;
     if (ranges && (ranges.length!==4 || !ranges.every(Number.isFinite) ||
         ranges[0]>=ranges[1] || ranges[2]>=ranges[3])) throw Error('段彩の範囲が不正です');
@@ -190,7 +193,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const lake=childPixels(overlay?.lake || null,delta,+x,+y);
     const depths=childPixels(overlay?.depths || null,delta,+x,+y);
     if (+z>=LAKE_ZOOM) onLake(mode,key,lake,land,depths,level);
-    const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,LAKE_ZOOM) : merge(land,lake));
+    const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,LAKE_ZOOM,relief) : merge(land,lake));
     signal.throwIfAborted();
     return {data};
   };

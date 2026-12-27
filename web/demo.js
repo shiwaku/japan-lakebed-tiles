@@ -38,7 +38,6 @@ function legend(id,scale) {
     return tick;
   }));
 }
-el('ground-ramp').style.background=elevationGradient;
 const groups = new Map();
 for (const [i, site] of sites.entries()) {
   if (!groups.has(site.region)) {
@@ -112,6 +111,7 @@ function tintUrl() {
   const localWater=choice==='view' && visible.water;
   const water=localWater || lakeRange(site(),metric);
   el('water-legend').hidden=mode()==='base';
+  el('ground-ramp').style.background=elevationGradient(auto);
   linearTicks('ground-ramp',land);
   el('land-source').textContent=auto && visible.land?' · 画面内':' · 全国';
   const strip=el('lake-ramp');
@@ -121,7 +121,7 @@ function tintUrl() {
     linearTicks('lake-ramp',water);
   } else legend('lake-ramp',scales[metric]);
   el('water-source').textContent=!auto?'全国固定':localWater?'画面内の湖底を基準':site().name+'の公表深度を基準';
-  const suffix=auto?'?range='+[...land,...water].join(','):'';
+  const suffix='?relief='+el('relief').value+(auto?'&range='+[...land,...water].join(','):'');
   return 'lakebed://'+metric+'/'+mode()+'/{z}/{x}/{y}'+suffix;
 }
 
@@ -186,6 +186,7 @@ map.on('idle',()=>{
   inspect();
   if(needsRange) measure();
 });
+el('relief').onchange=refreshTint;
 el('range').onchange=el('metric').onchange=()=>{
   if (map.areTilesLoaded() && !map.isMoving()) measure();
   else needsRange=true;

@@ -13,20 +13,80 @@ export const groundRamp = [
   [3250, 238, 204, 146],
   [3776, 255, 253, 241],
 ]
-export const elevationGradient =
+// Give lowland greens room even in a short local elevation range.
+const localRamp = [
+  [0, 72, 144, 122], [480, 109, 162, 117], [1030, 158, 184, 122],
+  [1550, 193, 201, 142], [2050, 219, 204, 155], [2660, 209, 167, 121],
+  [3120, 194, 146, 112], [3480, 216, 187, 156], [3776, 244, 234, 211]
+]
+export const elevationGradient = (local=false) =>
   'linear-gradient(90deg,' +
-  groundRamp
+  (local ? localRamp : groundRamp)
     .map(([m, r, g, b]) => 'rgb(' + [r, g, b].join(',') + ') ' + (100 * m) / 3776 + '%')
     .join(',') +
   ')'
 
-const palette = Array.from({ length: 3777 }, (_, h) => {
+const makePalette = ramp => Array.from({ length: 3777 }, (_, h) => {
   let index = 1
-  while (h > groundRamp[index][0]) index++
-  const a = groundRamp[index - 1],
-    b = groundRamp[index]
+  while (h > ramp[index][0]) index++
+  const a = ramp[index - 1],
+    b = ramp[index]
   return [1, 2, 3].map((k) => a[k] + ((b[k] - a[k]) * (h - a[0])) / (b[0] - a[0]))
 })
+
+const nationalPalette=makePalette(groundRamp), localPalette=makePalette(localRamp)
+
+// Separable 1-4-6-4-1 filter on a temporary copy for lighting only.
+// Leave edge samples untouched instead of padding tiles with zeros.
+function smoothLand(ground, step) {
+  const pass=(src,stride,vertical)=>{
+    const dst=new Float32Array(src.length);
+    for (let i=0;i<src.length;i++) {
+      const k=vertical ? i>>9 : i&511;
+      const h=src[i];
+      if (k<2*step || k>=512-2*step || !(h>0)) {
+        dst[i]=h;
+        continue;
+      }
+      const a=src[i-2*stride], b=src[i-stride], c=src[i+stride], d=src[i+2*stride];
+      dst[i]=a>0 && b>0 && c>0 && d>0 ? (a+4*b+6*h+4*c+d)/16 : h;
+    }
+    return dst;
+  };
+  return pass(pass(ground,step,false),step*512,true);
+}
+
+// Broad slopes carry most of the lighting. Keep a little fine relief and
+// use the local height residual to distinguish spurs from sheltered valleys.
+const shadeRGB=[26,48,76], sunRGB=[255,248,217];
+function landLight(out,p,color,dx,dy,strength,grid,i,x,y,step,spacing) {
+  if (strength==='off') {
+    for (let k=0;k<3;k++) out[p+k]=color[k];
+    return;
+  }
+  let ridge=0;
+  const radius=6*step;
+  // Taper the broad component into the local slope near tile edges.
+  const weight=Math.min(1,x/radius-1,(511-x)/radius-1,y/radius-1,(511-y)/radius-1);
+  if (weight>0) {
+    const l=grid[i-radius], r=grid[i+radius], n=grid[i-512*radius], s=grid[i+512*radius];
+    if (Math.min(l,r,n,s)>0) {
+      const width=2*radius*spacing;
+      dx+=0.58*weight*((r-l)/width-dx);
+      dy+=0.58*weight*((s-n)/width-dy);
+      ridge=weight*(4*grid[i]-l-r-n-s)/(2*width);
+    }
+  }
+  const slope2=dx*dx+dy*dy;
+  const gain=strength==='auto' ? 1.7+2.4/(1+16*slope2) :
+    strength==='strong' ? 3.2 : strength==='normal' ? 1.6 : 0.8;
+  const light=(0.47*dx+0.39*dy+0.48)/Math.sqrt(1+slope2)-0.48;
+  const contrast=gain*(light+0.65*ridge);
+  const tone=contrast/Math.sqrt(1+contrast*contrast);
+  const target=tone<0 ? shadeRGB : sunRGB;
+  const amount=Math.abs(tone)*(tone<0 ? 0.86 : 0.92);
+  for (let k=0;k<3;k++) out[p+k]=color[k]+amount*(target[k]-color[k]);
+}
 
 function illuminate(out, offset, c, dx, dy) {
   const light = (0.78 + 0.47 * dx + 0.39 * dy) / Math.sqrt(1 + dx * dx + dy * dy)
@@ -109,7 +169,7 @@ function heights(bytes) {
 
 // Use the original Mapterhorn slopes on land. On the lake floor only, use
 // the merged surface so transparent pixels cannot introduce artificial cliffs.
-export function hypsometry(land, lake, depths, metric, z, tileY, ranges=null, landLevel=z, lakeLevel=z) {
+export function hypsometry(land, lake, depths, metric, z, tileY, ranges=null, landLevel=z, lakeLevel=z, relief='auto') {
   const [landMin,landMax,waterMin,waterMax]=ranges || [0,3776,0,400];
   const landFactor=3776/(landMax-landMin);
   const waterFactor=700/(waterMax-waterMin);
@@ -120,12 +180,15 @@ export function hypsometry(land, lake, depths, metric, z, tileY, ranges=null, la
     for (let i=0;i<bed.length;i++) if (Number.isFinite(bed[i])) merged[i]=bed[i];
   }
   const groundStep=2**(z-landLevel), bedStep=2**(z-lakeLevel);
+  const palette=ranges ? localPalette : nationalPalette;
+  const enhanced=!!ranges || relief!=='auto';
+  const slopes=enhanced && relief!=='off' ? smoothLand(ground,groundStep) : ground;
   const spacing=40075016.686/(512*2**z*Math.cosh(Math.PI*(1-2*(tileY+0.5)/2**z)));
   const out=new Uint8ClampedArray(land.length);
   for(let i=0;i<ground.length;i++) {
     const water=bed && Number.isFinite(bed[i]);
-    const grid=water ? merged : ground;
-    const h=grid[i], p=4*i;
+    const grid=water ? merged : slopes;
+    const h=water ? bed[i] : ground[i], p=4*i;
     if (!Number.isFinite(h)) continue;
     out[p+3]=255;
     if (!water && h<=0) {
@@ -149,7 +212,9 @@ export function hypsometry(land, lake, depths, metric, z, tileY, ranges=null, la
       const value=metric==='elevation' ? waterMax-h : depths[i]/100-waterMin;
       rgb=waterPalette[clamp(value*waterFactor,700)];
     } else rgb=metric==='elevation' ? elevation(Math.round(h*100)) : depth(depths[i]);
-    illuminate(out,p,rgb,Number.isFinite(dx)?dx:0,Number.isFinite(dy)?dy:0);
+    const gx=Number.isFinite(dx)?dx:0, gy=Number.isFinite(dy)?dy:0;
+    if (!water && enhanced) landLight(out,p,rgb,gx,gy,relief,grid,i,x,y,step,spacing);
+    else illuminate(out,p,rgb,gx,gy);
   }
   return out;
 }
