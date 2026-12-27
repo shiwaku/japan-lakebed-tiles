@@ -145,7 +145,7 @@ function style() {
         paint:{'raster-opacity':Number(el('shade').value)/100,'raster-fade-duration':0,
           'raster-opacity-transition':{duration:0,delay:0}}}
     ],
-    ...(el('terrain').checked?{terrain:{source:'dem',exaggeration:1.5}}:{})
+    ...(el('terrain').checked?{terrain:{source:'dem',exaggeration:1}}:{})
   };
   return view;
 }
