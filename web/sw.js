@@ -8,7 +8,7 @@ self.addEventListener('fetch', event => {
   if (url.origin !== entry.origin ||
       (url.pathname !== entry.pathname && url.pathname !== entry.pathname + 'index.html')) return;
 
-  event.respondWith(fetch(request).catch(() => new Response(`<!doctype html>
+  event.respondWith(fetch(request, {cache:'no-store'}).catch(() => new Response(`<!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

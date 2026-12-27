@@ -29,8 +29,4 @@ jobs:
       - name: Check phone layouts and offline launch in Chrome
         run: |
           npm install --no-save --ignore-scripts --package-lock=false playwright-core@1.56.1
-          mkdir -p work/site
-          ln -s "$PWD/web" work/site/japan-lakebed-tiles
-          python -m http.server 8765 --bind 127.0.0.1 --directory work/site &
-          trap 'kill $!' EXIT
           node tests/mobile.mjs

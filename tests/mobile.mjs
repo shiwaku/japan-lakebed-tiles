@@ -1,11 +1,33 @@
 // Run against the viewer served at the same subpath as GitHub Pages.
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {extname} from 'node:path';
 import {chromium} from 'playwright-core';
 
-const root = 'http://127.0.0.1:8765/japan-lakebed-tiles/';
+// Chrome's offline emulation can leave the worker online. Disconnect
+// the test origin too, so navigation must use the worker's fallback.
+let disconnected = false;
+const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css',
+  '.webmanifest':'application/manifest+json', '.png':'image/png', '.json':'application/json'};
+const server = createServer(async (req,res) => {
+  if (disconnected) return res.destroy();
+  const file = req.url.match(/^\/japan-lakebed-tiles\/((?:vendor\/)?[\w.-]*)$/)?.[1];
+  if (file === undefined) return res.writeHead(404).end();
+  try {
+    const name = file || 'index.html';
+    const data = await readFile(new URL('../web/' + name, import.meta.url));
+    res.writeHead(200, {'Content-Type':types[extname(name)], 'Cache-Control':'no-store'}).end(data);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+const root = `http://127.0.0.1:${server.address().port}/japan-lakebed-tiles/`;
 const hash = '#13.05/39.720359/140.66195/-15/44';
-const browser = await chromium.launch({channel:'chrome', args:['--enable-unsafe-swiftshader']});
+let browser;
 try {
+  browser = await chromium.launch({channel:'chrome', args:['--enable-unsafe-swiftshader']});
   const context = await browser.newContext({isMobile:true, hasTouch:true,
     viewport:{width:390, height:844}});
   const page = await context.newPage();
@@ -51,12 +73,16 @@ try {
 
   await context.setOffline(true);
   await page.waitForSelector('#connection button');
-  await page.reload();
+  disconnected = true;
+  const fallback = await page.reload();
+  assert.ok(fallback.fromServiceWorker());
   await page.getByText(/インターネット接続/).waitFor();
+  disconnected = false;
   await context.setOffline(false);
   await page.getByRole('button', {name:'再読み込み'}).click();
   await page.waitForSelector('#map .maplibregl-ctrl-group');
   assert.equal(new URL(page.url()).hash, hash);
 } finally {
-  await browser.close();
+  server.close();
+  await browser?.close();
 }
