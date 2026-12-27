@@ -10,7 +10,7 @@ PMTiles はカタログ用の R2 に配置済み。地図だけを別途配信�
 
 [3D 地図](https://shiwaku.github.io/japan-lakebed-tiles/)と[対象地域の検索用地図](https://shiwaku.github.io/japan-lakebed-tiles/docs/coverage.html)を配信する。初回のみ、リポジトリの Settings → Pages → Build and deployment → Source で GitHub Actions を選択する。
 
-`main` へのプッシュで [Pages ワークフロー](../.github/workflows/pages.yml) がビルドとテストを実行し、地図・ライセンス・検索用 HTML と CSV を `_site/` に集めて公開する。再配信は Actions → Publish viewer to GitHub Pages → Run workflow から `main` を選ぶ。湖底標高は R2 から読み込むため、Pages の更新で PMTiles を再生成・上書きすることはない。
+`main` へのプッシュで [Pages ワークフロー](../.github/workflows/pages.yml) がビルドとテストを実行し、地図・ライセンス・検索用 HTML と CSV を `_site/` に集めて公開する。公開後は [配信検査](../tests/check_pages.py) が実際の公開 URL から取得した各ファイルの SHA-256 をビルド結果と照合し、公開元から R2 の PMTiles ヘッダーを取得できるか HTTP Range と CORS を確認する。Actions の `verify` が成功したことを確認する。再配信は Actions → Publish viewer to GitHub Pages → Run workflow から `main` を選ぶ。湖底標高は R2 から読み込むため、Pages の更新で PMTiles を再生成・上書きすることはない。
 
 ## shi-works-catalog への新規配置
 

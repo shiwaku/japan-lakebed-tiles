@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      checksums: ${{ steps.manifest.outputs.checksums }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,6 +40,15 @@ jobs:
           cp web/licenses/*.txt _site/licenses/
           cp web/vendor/{maplibre-gl.js,maplibre-gl.css,LICENSE.txt,pmtiles.js} _site/vendor/
           cp docs/{coverage.html,lakes.csv} _site/docs/
+      - id: manifest
+        name: Record expected file hashes
+        working-directory: _site
+        run: |
+          {
+            echo 'checksums<<EOF'
+            sha256sum *.* docs/* licenses/* vendor/*
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
@@ -45,6 +56,8 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: build
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -56,3 +69,17 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v5
         id: deployment
+
+  verify:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify live Pages files and R2 access
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+          CHECKSUMS: ${{ needs.build.outputs.checksums }}
+        run: python3 tests/check_pages.py
