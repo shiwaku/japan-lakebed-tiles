@@ -1,3 +1,4 @@
+import {parseView,viewHash} from './view-hash.js';
 import {lakeRange,visibleRanges,gridZoom} from './ranges.js';
 import {PMTiles} from './vendor/pmtiles.js';
 import {archiveUrl, local, generated, baseUrl} from './config.js';
@@ -48,9 +49,9 @@ for (const [i, site] of sites.entries()) {
   }
   groups.get(site.region).append(new Option(site.name + '（' + site.prefecture + '）', String(i)));
 }
-const fromHash = () => sites.findIndex(s => encodeURIComponent(s.prefecture + '/' + s.name) === location.hash.slice(1));
-const initial = fromHash();
-el('lake').value = String(initial >= 0 ? initial : sites.findIndex(s => s.name === '田沢湖'));
+const initial=parseView(location.hash);
+el('lake').value=String(initial ? sites.indexOf(initial.lake) : sites.findIndex(s=>s.name==='田沢湖'));
+el('terrain').checked=initial?.terrain ?? true;
 const site = () => sites[Number(el('lake').value)];
 el('archive').href = archiveUrl;
 el('archive').textContent = generated ? '生成した PMTiles' : local ? 'ローカル PMTiles' : 'R2 · PMTiles';
@@ -152,7 +153,7 @@ function style() {
 
 const map=new maplibregl.Map({container:'map',style:style(),center:site().center,
   zoom:13.05,minZoom:13,maxZoom:17,maxPitch:60,pitch:44,bearing:-15,renderWorldCopies:false,
-  maxBounds:[[122,20],[154,46]],attributionControl:false});
+  maxBounds:[[122,20],[154,46]],attributionControl:false,...initial?.camera});
 map.addControl(new maplibregl.AttributionControl({compact:false}));
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
@@ -165,7 +166,13 @@ mountPale(map,maplibregl,style).then(reset=>{resetPale=reset}).catch(error=>{
 map.on('move',inspect);
 // Recolor just once after the camera and DEM settle. Replacing the tint
 // source also fires idle, so do not measure again until the next move.
-map.on('moveend',()=>{needsRange=true});
+function saveView() {
+  const hash=viewHash({center:map.getCenter().toArray(),zoom:map.getZoom(),
+    bearing:map.getBearing(),pitch:map.getPitch()},site(),el('terrain').checked);
+  if (location.hash!==hash) history.replaceState(history.state,'',hash);
+}
+map.on('moveend',()=>{needsRange=true;saveView()});
+saveView();
 map.on('resize',()=>{needsRange=true});
 function measure() {
   const choice=el('range').value;
@@ -189,12 +196,12 @@ map.on('error',e=>{
 });
 el('lake').onchange=()=>{
   el('warning').textContent='';
-  history.replaceState(null, '', '#' + encodeURIComponent(site().prefecture + '/' + site().name));
   visible={};
   needsRange=true;
   // Wait for the new location before recoloring. Updating the previous
   // tiles here can race with their cancellation during a long jump.
   map.jumpTo({center:site().center,zoom:13.05});
+  saveView();
   inspect();
 };
 el('names').onchange=()=>{el('pale').style.visibility=el('names').checked?'visible':'hidden'};
@@ -221,6 +228,24 @@ el('mode').onchange=el('terrain').onchange=e=>{
   if(e.target.id==='terrain')map.easeTo({pitch:el('terrain').checked?44:0,duration:400});
   inspect();
 };
+window.addEventListener('hashchange',()=>{
+  const view=parseView(location.hash);
+  if (!view) return;
+  map.stop();
+  el('lake').value=String(sites.indexOf(view.lake));
+  el('warning').textContent='';
+  if (el('terrain').checked!==view.terrain) {
+    el('terrain').checked=view.terrain;
+    const next=style();
+    updateSources(map,next,'terrain');
+    resetPale?.(next,'terrain');
+  }
+  visible={};
+  needsRange=true;
+  map.jumpTo(view.camera);
+  saveView();
+  inspect();
+});
 archive.getMetadata().then(meta=>{
   if (meta?.encoding==='terrarium' && meta.format==='webp' && meta.zoom===13 && meta.tileSize===512) {
     el('count').textContent='湖底 Z13 · ' + meta.tiles + ' 枚';
