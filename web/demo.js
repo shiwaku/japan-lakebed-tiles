@@ -158,7 +158,19 @@ const map=new maplibregl.Map({container:'map',style:style(),center:site().center
 map.addControl(new maplibregl.AttributionControl({compact:false}));
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
-if (matchMedia('(max-width:620px), (max-height:620px)').matches) el('key').open=false;
+const toggle=el('toggle');
+function showSettings(open) {
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.closest('.panel').classList.toggle('expanded',open);
+}
+toggle.onclick=()=>showSettings(toggle.getAttribute('aria-expanded')!=='true');
+el('settings').addEventListener('keydown',event=>{
+  if(event.key==='Escape' && toggle.getAttribute('aria-expanded')==='true') {
+    showSettings(false);
+    toggle.focus();
+  }
+});
+if (toggle.offsetWidth || matchMedia('(max-height:620px)').matches) el('key').open=false;
 map.on('style.load',()=>alignTerrain(map));
 let resetPale;
 mountPale(map,maplibregl,style).then(reset=>{resetPale=reset}).catch(error=>{

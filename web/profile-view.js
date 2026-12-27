@@ -25,6 +25,9 @@ export function mountProfile(map,readTile,mode) {
   const points=[], markers=[];
   let request,rows,stats,plot,cursor,index;
 
+  // Stack beneath MapLibre's navigation buttons at both desktop and touch sizes.
+  map.addControl({onAdd:()=>start, onRemove:()=>start.remove()},'top-right');
+
   map.once('load',()=>{
     map.addSource('transect',{type:'geojson',data:empty});
     for(const [id,width,color] of [['outline',6,'#fff'],['line',3,'#bf411e']]) {
