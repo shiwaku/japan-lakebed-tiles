@@ -35,7 +35,7 @@ summary{cursor:pointer;font-weight:650}#metric{font-size:12px;padding:2px 6px;wi
 #ground-ramp{margin-top:5px}
 .linear{position:relative;height:16px}.linear span{position:absolute;width:auto;transform:translateX(-50%)}
 .linear span:first-child,.linear span:last-child{transform:none}
-#range{font-size:12px}
+#range,#relief{font-size:12px}
 .scale-name{margin-top:8px}
 #warning:empty,#pale-warning:empty{display:none}#pale-warning{color:#92340b}
 .info{font-size:11px;gap:5px;flex-wrap:wrap}#count{margin-right:0}
@@ -52,6 +52,10 @@ summary{cursor:pointer;font-weight:650}#metric{font-size:12px;padding:2px 6px;wi
 <option value="lake">自動（陸は画面内・湖は全体）</option>
 <option value="view">自動（陸も湖も画面内）</option>
 <option value="fixed">全国固定</option>
+</select></label>
+<label>陸域の陰影<select id="relief">
+<option value="auto">自動</option><option value="weak">弱</option><option value="normal">標準</option>
+<option value="strong">強</option><option value="off">なし</option>
 </select></label>
 <div class="switches"><label><input type="checkbox" id="terrain" checked>立体表示（1倍）</label><label><input type="checkbox" id="names" checked>淡色地図</label></div>
 <div class="blend">段彩の不透明度<input id="shade" aria-label="陰影段彩図の不透明度" type="range" min="0" max="100" value="100"><span id="shadeValue">100%</span></div>

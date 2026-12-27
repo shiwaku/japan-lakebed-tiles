@@ -287,3 +287,28 @@ test('panning away preserves the selected lake and 2D mode',()=>{
     assert.equal(parseView(bad),null);
   }
 });
+
+test('directional relief changes land contrast only and preserves a planar slope across edges',async()=>{
+  const land=base(),lake=base();
+  for(let y=0;y<512;++y) for(let x=0;x<512;++x) {
+    const h=100+Math.abs(256-x);
+    set(land,4*(512*y+x),0x800000+256*h);
+  }
+  const center=4*(256*512+256);
+  set(lake,center,0x800000-256);
+  const original=land.slice();
+  const handler=createProtocol({read:async()=>land,readArchive:async()=>lake,encode:a=>a});
+  const url='lakebed://elevation/static/13/7296/3109';
+  const sample=async relief=>(await handler({url:url+'?relief='+relief+'&range=100,360,-2,0'},new AbortController())).data;
+  const [off,weak,normal,strong,auto]=await Promise.all(['off','weak','normal','strong','auto'].map(sample));
+  const contrast=p=>p[center+512]-p[center-512];
+  assert.equal(contrast(off),0);
+  assert.ok(contrast(strong)>contrast(normal) && contrast(normal)>contrast(weak) && contrast(weak)>0);
+  assert.ok(contrast(auto)>contrast(normal));
+  for (const p of [weak,normal,strong,auto]) {
+    assert.deepEqual(p.slice(center,center+4),off.slice(center,center+4));
+    assert.deepEqual(p.slice(0,4),p.slice(512*4,512*4+4));
+  }
+  assert.deepEqual(land,original);
+  await assert.rejects(sample('invalid'));
+});
