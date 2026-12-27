@@ -1,4 +1,5 @@
 import {sites} from './lakes.js';
+import {MIN_ZOOM} from './lake.js';
 
 const lakeName = s => s.prefecture + '/' + s.name;
 
@@ -13,14 +14,15 @@ export function parseView(hash) {
   const parts=path.split('/');
   if (parts.length<3) {
     // Links from the original lake picker used #<prefecture>%2F<name>.
+    // They carry no camera, so the viewer fits the whole lake.
     let name;
     try { name=decodeURIComponent(path); } catch { return null; }
     const lake=sites.find(s=>lakeName(s)===name);
-    return lake ? {lake,camera:{center:lake.center,zoom:13.05,bearing:-15,pitch:44},terrain:true} : null;
+    return lake ? {lake,camera:null,terrain:true} : null;
   }
   if (parts.length>5 || parts.some(v=>!v.trim() || !Number.isFinite(Number(v)))) return null;
   const [zoom,lat,lng,bearing=0,pitch=0]=parts.map(Number);
-  if (zoom<13 || zoom>17 || lat<20 || lat>46 || lng<122 || lng>154 ||
+  if (zoom<MIN_ZOOM || zoom>17 || lat<20 || lat>46 || lng<122 || lng>154 ||
       Math.abs(bearing)>180 || pitch<0 || pitch>60) return null;
   const params=new URLSearchParams(options.join('&'));
   const center=[lng,lat];

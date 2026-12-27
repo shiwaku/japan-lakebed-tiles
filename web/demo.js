@@ -1,9 +1,10 @@
+import {fitLake,viewPadding} from './fit.js';
 import {parseView,viewHash} from './view-hash.js';
 import {lakeRange,visibleRanges,gridZoom} from './ranges.js';
 import {PMTiles} from './vendor/pmtiles.js';
 import {archiveUrl, local, generated, baseUrl} from './config.js';
 import {sites} from './lakes.js';
-import {decodeImage,createProtocol, height, source, MAX_DEM_ZOOM, alignTerrain, updateSources} from './lake.js';
+import {decodeImage,createProtocol, height, source, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM, alignTerrain, jumpCamera, updateSources} from './lake.js';
 import {scales,bands,elevationGradient} from './colors.js';
 import {mountPale} from './names.js';
 const el = id => document.getElementById(id);
@@ -56,6 +57,9 @@ el('archive').href = archiveUrl;
 el('archive').textContent = generated ? '生成した PMTiles' : local ? 'ローカル PMTiles' : 'R2 · PMTiles';
 el('static').textContent = generated ? '生成版 ＋ Mapterhorn' : local ? 'ローカル ＋ Mapterhorn' : '湖底 ＋ Mapterhorn';
 const archive = new PMTiles(archiveUrl);
+// Chrome can return truncated bodies for cached range requests. PMTiles JS skips
+// the HTTP cache for this on Windows only, but macOS is affected too.
+archive.source.chromeWindowsNoCache=true;
 const lakes = new Map();
 let centerKey;
 const mode = () => el('mode').value;
@@ -67,14 +71,15 @@ const protocol = createProtocol({
     if (!hit) return null;
     return decodeImage(new Blob([hit.data],{type:'image/webp'}),512,archiveUrl);
   },
-  onError:warn,
+  onError:error=>{console.error(error);warn();},
   onLake(m, key, lake, ground, depths, level) {
     if (m !== mode()) return;
     lakes.delete(key);
     if (lakes.size >= 28) {
-      const keys=lakes.keys();
-      const first=keys.next().value;
-      lakes.delete(first===centerKey ? keys.next().value : first);
+      // Hidden parent tiles go first, and the center tile stays.
+      const others=[...lakes.keys()].filter(k=>k!==centerKey);
+      const level=gridZoom(map)+'/';
+      lakes.delete(others.find(k=>!k.startsWith(level)) || others[0]);
     }
     lakes.set(key, {lake,ground,depths,level});
     inspect();
@@ -96,7 +101,7 @@ function inspect() {
   el('depth').textContent=h===null||!tile.depths?'—':(tile.depths[offset/4]/100).toFixed(2)+' m';
   el('baseHeight').textContent=base===null?'—':base.toFixed(2)+' m';
   el('height').textContent=h===null?'—':h.toFixed(2)+' m';
-  const label=mode()==='base'?'湖底合成オフ':h!==null?'湖底 Z13':'湖底データなし';
+  const label=mode()==='base'?'湖底合成オフ':h!==null?'湖底 Z13'+(z<LAKE_ZOOM?' を縮小':''):'湖底データなし';
   el('status').textContent=tile ? '中心点　Mapterhorn Z'+tile.level+' ／ '+label :
     '中心点のタイルを読み込んでいます';
 }
@@ -137,7 +142,7 @@ function style() {
   const view={
     version:8,
     sources:{dem:source(mode()), tint:{
-      type:'raster', tileSize:512,minzoom:13,maxzoom:MAX_DEM_ZOOM,
+      type:'raster', tileSize:512,minzoom:MIN_ZOOM,maxzoom:MAX_DEM_ZOOM,
       tiles:[currentUrl]
     }},
     layers:[
@@ -151,13 +156,38 @@ function style() {
   return view;
 }
 
-const map=new maplibregl.Map({container:'map',style:style(),center:site().center,
-  zoom:13.05,minZoom:13,maxZoom:17,maxPitch:60,pitch:44,bearing:-15,renderWorldCopies:false,
-  maxBounds:[[122,20],[154,46]],attributionControl:false,...initial?.camera});
+// Live conversion would need hundreds of GSI requests for an overview.
+const minZoom=()=>mode()==='live' ? LAKE_ZOOM : MIN_ZOOM;
+
+function fitView({bearing,pitch}) {
+  const {clientWidth:width,clientHeight:height}=el('map');
+  const lake=site();
+  const small=()=>{el('warning').textContent='画面が小さいため、湖全体を表示できません。'};
+  let padding;
+  try {
+    padding=viewPadding(document.querySelector('.panel').getBoundingClientRect(),width,height);
+  } catch(error) {
+    if (!(error instanceof RangeError)) throw error;
+    console.error(error);
+    small();
+    return {bearing,pitch,center:lake.center,zoom:LAKE_ZOOM};
+  }
+  const {center,zoom,fits}=fitLake({bounds:lake.bounds,width,height,padding,bearing,pitch,
+    maxDepth:el('terrain').checked?lake.maxDepth:0,minZoom:minZoom()});
+  if (!fits && mode()!=='live') small();
+  return {bearing,pitch,center,zoom};
+}
+const defaultAngle={bearing:-15,pitch:44};
+if (matchMedia('(max-width:620px), (max-height:620px)').matches) el('key').open=false;
+
+const map=new maplibregl.Map({container:'map',style:style(),minZoom:minZoom(),maxZoom:17,maxPitch:60,
+  renderWorldCopies:false,maxBounds:[[122,20],[154,46]],attributionControl:false,
+  ...(initial?.camera || fitView(defaultAngle))});
 map.addControl(new maplibregl.AttributionControl({compact:false}));
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
-if (matchMedia('(max-width:620px), (max-height:620px)').matches) el('key').open=false;
+const noteZoom=()=>{el('zoom-note').hidden=mode()!=='live'};
+noteZoom();
 map.on('style.load',()=>alignTerrain(map));
 let resetPale;
 mountPale(map,maplibregl,style).then(reset=>{resetPale=reset}).catch(error=>{
@@ -201,7 +231,7 @@ el('lake').onchange=()=>{
   needsRange=true;
   // Wait for the new location before recoloring. Updating the previous
   // tiles here can race with their cancellation during a long jump.
-  map.jumpTo({center:site().center,zoom:13.05});
+  jumpCamera(map,fitView({bearing:map.getBearing(),pitch:map.getPitch()}));
   saveView();
   inspect();
 };
@@ -218,6 +248,9 @@ el('mode').onchange=el('terrain').onchange=e=>{
   const changed=e.target.id;
   needsRange=true;
   if(changed==='mode') {
+    // Raise the limit before requesting tiles from the new source.
+    map.setMinZoom(minZoom());
+    noteZoom();
     lakes.clear();
     visible={};
     currentUrl=tintUrl();
@@ -232,7 +265,6 @@ el('mode').onchange=el('terrain').onchange=e=>{
 window.addEventListener('hashchange',()=>{
   const view=parseView(location.hash);
   if (!view) return;
-  map.stop();
   el('lake').value=String(sites.indexOf(view.lake));
   el('warning').textContent='';
   if (el('terrain').checked!==view.terrain) {
@@ -243,7 +275,7 @@ window.addEventListener('hashchange',()=>{
   }
   visible={};
   needsRange=true;
-  map.jumpTo(view.camera);
+  jumpCamera(map,view.camera || fitView(defaultAngle));
   saveView();
   inspect();
 });
