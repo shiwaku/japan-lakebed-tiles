@@ -1,3 +1,4 @@
+import {parseView,viewHash} from '../web/view-hash.js';
 import {lakeRange,stretch,visibleRanges} from '../web/ranges.js';
 import {sites} from '../web/lakes.js';
 import test from 'node:test';
@@ -266,4 +267,23 @@ test('a missing Z16 and Z15 use the correct Z14 quadrant, preserving live depth'
   assert.deepEqual(observed,[50,500,14]);
   assert.equal(height(data,0),15);
   assert.equal(height(data,4*7),15);
+});
+
+test('camera hashes restore all lake centers, orientation and legacy links',()=>{
+  for (const lake of sites) {
+    const camera={center:lake.center,zoom:13.05,bearing:-15,pitch:44};
+    const view={lake,camera,terrain:true};
+    assert.deepEqual(parseView(viewHash(camera,lake,true)),view);
+    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),view);
+  }
+});
+
+test('panning away preserves the selected lake and 2D mode',()=>{
+  const camera={center:[140.66195,39.720359],zoom:16.5,bearing:32,pitch:0};
+  const lake=sites[0];
+  assert.deepEqual(parseView(viewHash(camera,lake,false)),{camera,lake,terrain:false});
+  assert.equal(parseView('#13/39.720359/140.66195').lake.name,'田沢湖');
+  for (const bad of ['#%zz','#13//140','#13/NaN/140','#12/39/140','#13/39/140/0/90','#13/39/10']) {
+    assert.equal(parseView(bad),null);
+  }
 });
