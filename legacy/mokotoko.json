@@ -1,0 +1,15 @@
+{
+  "id": "mokotoko",
+  "name": "藻琴湖",
+  "survey_year": 1991,
+  "surface_m": 0.34,
+  "source": "国土地理院「湖沼データ」藻琴湖",
+  "url": "https://www1.gsi.go.jp/geowww/lake/download/mokotoko/mokotoko-2018.zip",
+  "reference": "https://www.gsi.go.jp/kankyochiri/koshouchousa-list.html",
+  "bounds_check": [
+    144,
+    43,
+    145,
+    45
+  ]
+}

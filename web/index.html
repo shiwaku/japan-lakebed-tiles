@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>湖底地形 | Japan Lakebed Tiles</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e7f0ed;color:#102f39;font:14px/1.6 system-ui,sans-serif}
+#map,#pale{position:fixed;inset:0}#map .maplibregl-ctrl{pointer-events:auto}#pale{pointer-events:none;mix-blend-mode:multiply;opacity:1}
+#map .maplibregl-control-container{position:absolute;inset:0;z-index:1;pointer-events:none}.panel{z-index:2}#target{z-index:1}
+.panel{position:absolute;top:18px;left:18px;width:min(354px,calc(100% - 85px));padding:18px;
+background:#ffffffef;box-shadow:0 6px 22px #102f3920;border:1px solid #fff;border-radius:14px}
+a{color:#08665d}.panel{max-height:calc(100dvh - 70px);overflow:auto}.info{display:flex;gap:12px;align-items:center}#count{margin-right:auto}
+small{color:#306c73;letter-spacing:.14em;font-weight:700;font-size:11px}h1{font-size:22px;margin:0 0 10px}
+label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}
+select{font:inherit;background:white;color:inherit;border:1px solid #abc4c7;padding:6px;border-radius:6px;width:66%}
+.values{display:grid;grid-template-columns:1fr 1fr 1fr;color:#38565e;font-size:12px;gap:6px}
+.values div+div{padding-left:8px;border-left:1px solid #c8dcdc}
+.values output{font-size:clamp(13px,1.5vw,17px);white-space:nowrap}
+output{display:block;color:#113a44;font-size:21px;font-variant-numeric:tabular-nums;font-weight:650}
+p{margin:8px 0 0;color:#38565e;font-size:12px}hr{border:0;border-top:1px solid #dae5e4;margin:14px 0 10px}
+#warning{color:#92340b}#target{position:fixed;left:50%;top:50%;width:14px;height:14px;transform:translate(-50%,-50%);
+border:3px solid #fff;border-radius:50%;background:#e65f22;box-shadow:0 0 0 1px #122934;pointer-events:none}
+@media(max-width:620px){.panel{top:8px;left:8px;padding:12px}h1{font-size:17px;margin:0}label{margin:5px 0}hr{margin:6px 0}small{display:none}output{font-size:clamp(14px,4vw,18px)}.panel{max-height:45dvh}.info{gap:5px}}
+.ramp{display:flex;height:11px;border-radius:3px;overflow:hidden;margin-top:4px}
+.ramp i{flex:1}.ticks{display:flex;font-size:10px;color:#42646a;font-variant-numeric:tabular-nums;justify-content:space-between}
+.ticks span{width:3em;text-align:center}.ticks span:first-child{text-align:left}.ticks span:last-child{text-align:right}
+details{margin:10px 0 0;padding-top:9px;border-top:1px solid #d9e6e2;font-size:12px}
+summary{cursor:pointer;font-weight:650}#metric{font-size:12px;padding:2px 6px;width:auto}
+.blend input{width:29%;margin-left:auto}input{accent-color:#087e7d}
+.switches,.blend{display:flex;align-items:center;gap:6px;font-size:13px}
+.switches label,.blend label{justify-content:start;gap:3px;margin:4px 0}
+.switches label+label{margin-left:auto}
+.switches input{margin:0 3px 0 0}.blend{margin:1px 0 7px}.blend span{min-width:2.8em;text-align:right}
+#ground-ramp{margin-top:5px}
+.linear{position:relative;height:16px}.linear span{position:absolute;width:auto;transform:translateX(-50%)}
+.linear span:first-child,.linear span:last-child{transform:none}
+#range{font-size:12px}
+.scale-name{margin-top:8px}
+#warning:empty,#pale-warning:empty{display:none}#pale-warning{color:#92340b}
+.info{font-size:11px;gap:5px;flex-wrap:wrap}#count{margin-right:0}
+@media(max-width:620px){.values output{font-size:13px}.values div+div{padding-left:4px}.values{gap:3px}
+.panel{width:min(344px,calc(100% - 68px));padding:10px}.info{margin:4px 0}.switches label,.blend{font-size:12px}
+.maplibregl-ctrl-bottom-right{max-width:76%}}
+</style>
+<div id="map"></div><div id="pale" aria-hidden="true"></div><div id="target"></div>
+<aside class="panel">
+<small>JAPAN LAKEBED TILES　/　67 湖沼</small><h1>湖底の地形をみる</h1>
+<label>湖沼<select id="lake"></select></label>
+<label>地形<select id="mode"><option value="static" id="static">湖底 ＋ Mapterhorn</option><option value="live">地理院から動的変換</option><option value="base">Mapterhorn のみ</option></select></label>
+<label>段彩範囲<select id="range">
+<option value="lake">自動（陸は画面内・湖は全体）</option>
+<option value="view">自動（陸も湖も画面内）</option>
+<option value="fixed">全国固定</option>
+</select></label>
+<div class="switches"><label><input type="checkbox" id="terrain" checked>立体表示（1.5倍）</label><label><input type="checkbox" id="names" checked>淡色地図</label></div>
+<div class="blend">段彩乗算<input id="shade" aria-label="陰影段彩図の不透明度" type="range" min="0" max="100" value="85"><span id="shadeValue">85%</span></div>
+<div class="blend">最適化ベクトルタイル<input id="opacity" aria-label="淡色地図の不透明度" type="range" min="0" max="100" value="100"><span id="opacityValue">100%</span></div>
+<hr><small>中心点の水深・標高</small>
+<div class="values"><div>水深<output id="depth">—</output></div><div>湖底標高<output id="height">—</output></div><div>Mapterhorn<output id="baseHeight">—</output></div></div>
+<p id="status" aria-live="polite">タイルを読み込んでいます</p>
+<details id="key" open><summary>陰影段彩図の凡例</summary>
+<div class="scale-name">Mapterhorn　標高（m）<span id="land-source"></span></div>
+<div class="ramp" id="ground-ramp"></div><div class="ticks linear"></div>
+<div id="water-legend"><label>湖底の色分け<select id="metric"><option value="depth">水深（m）</option><option value="elevation">湖底標高（m）</option></select></label>
+<div class="ramp" id="lake-ramp"></div><div class="ticks"></div><p id="water-source"></p></div>
+</details>
+<p class="info"><a id="archive">PMTiles</a>　<span id="count"></span>　<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a> · <a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">淡色地図を加工</a></p>
+<p id="pale-warning" role="alert"></p>
+<p id="warning" role="alert"></p>
+</aside>
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="demo.js"></script>
+</html>

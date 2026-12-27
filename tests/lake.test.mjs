@@ -1,0 +1,269 @@
+import {lakeRange,stretch,visibleRanges} from '../web/ranges.js';
+import {sites} from '../web/lakes.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, updateSources} from '../web/lake.js';
+
+import {depthsFromBed,hypsometry} from '../web/colors.js';
+
+const grid = () => new Uint8ClampedArray(256*256*4);
+const base = () => new Uint8ClampedArray(512*512*4);
+function set(a, i, n) {
+  a.set([n >>> 16 & 255, n >>> 8 & 255, n & 255, 255], i);
+}
+
+test('signed GSI cm, NoData and negative lakebed', () => {
+  const d=grid(), s=grid();
+  set(d,0,42340); set(s,0,24900);
+  set(d,4,0); set(s,4,-35);
+  set(d,8,10); set(s,8,0x800000);
+  set(d,12,0x800000); set(s,12,0);
+  set(d,16,0); set(s,16,0);
+  assert.equal(cm(s,4), -35);
+  assert.equal(cm(s,8), null);
+  const out=place(base(),d,s,0,0);
+  assert.ok(Math.abs(height(out,0)+174.4)<=1/512);
+  assert.ok(Math.abs(height(out,4)+0.35)<=1/512);
+  assert.equal(height(out,8),null);
+  assert.equal(height(out,12),null);
+  assert.equal(height(out,16),0);
+  const land=base(); land.set([128,20,0,255],8);
+  assert.equal(height(merge(land,out),8),20);
+  assert.equal(height(land,0),null);
+});
+
+test('Z14 to Z13 grid and skips missing water-surface requests', async () => {
+  const requests=[];
+  const lake=await convert(10,15,undefined,async url=>{
+    requests.push(url);
+    if(url.endsWith('/20/31.png'))return null;
+    const t=grid();
+    set(t,0,url.includes('_standard') ? 10000 : 100);
+    return t;
+  });
+  assert.equal(requests.length,7);
+  assert.equal(height(lake,0),99);
+  assert.equal(height(lake,4*256),99);
+  assert.equal(height(lake,4*512*256),null);
+  assert.equal(height(lake,4*(512*256+256)),99);
+});
+
+test('MapLibre requests, cache, static equivalence, low zoom and abort',async()=>{
+  const urls=[];
+  const read=async url=>{
+    urls.push(url);
+    if(url.startsWith('https://tiles.mapterhorn.com/'))return base();
+    if(url.startsWith('./tiles')) {
+      const a=base(); a.set([128,99,0,255],0); return a;
+    }
+    if(!url.endsWith('/20/30.png'))return null;
+    const t=grid(); set(t,0,url.includes('_standard')?10000:100);
+    return t;
+  };
+  const handler=createProtocol({read,readArchive:(z,x,y)=>read('./tiles/'+z+'/'+x+'/'+y),encode:a=>a});
+  const request=(mode,z=13,c=new AbortController())=>handler({url:'lakebed://'+mode+'/'+z+'/10/15'},c);
+  const dynamic=await request('live');
+  const size=urls.length;
+  const tint=await handler({url:'lakebed://depth/live/13/10/15'},new AbortController());
+  assert.equal(tint.data[3],255);
+  assert.equal(tint.data[4*256*512+3],0);
+  assert.equal(urls.length,size);
+  await request('live');
+  assert.equal(urls.length,size);
+  const fixed=await request('static');
+  assert.deepEqual(fixed.data,dynamic.data);
+  assert.equal(height(fixed.data,0),99);
+  await request('live',12);
+  assert.ok(urls.at(-1).endsWith('/12/10/15.webp'));
+  const c=new AbortController(); c.abort();
+  await assert.rejects(request('live',13,c),{name:'AbortError'});
+  assert.equal(source().encoding,'terrarium');
+});
+
+test('network failures do not erase the base or persist as cached missing data', async()=>{
+  let errors=0;
+  const ground=base(); ground.set([128,30,0,255]);
+  const handler=createProtocol({read:async url=>{
+    if(url.endsWith('.webp')) return ground;
+    throw Error('503');
+  }, encode:a=>a, onError:()=>errors++});
+  for (let i=0;i<2;i++) {
+    const {data}=await handler({url:'lakebed://live/13/10/20'},new AbortController());
+    assert.equal(height(data,0),30);
+  }
+  assert.equal(errors,2);
+});
+
+test('separate land, depth and lake elevation tints preserve terrain including zero and NoData',()=>{
+  const tile=base(), land=base();
+  tile.set([128,0,0,255, 127,156,0,255, 128,0,0,255, 130,20,0,0, 128,5,0,127]);
+  land.set([128,100,0,255,128,100,0,255,128,100,0,255,128,0,0,255,128,0,0,255]);
+  const original=tile.slice();
+  const depths=depthsFromBed(tile,[0,10000,2,200]);
+  assert.deepEqual([...depths.slice(0,5)],[10000,20000,200,0,0]);
+  const tint=hypsometry(land,tile,depths,'depth',13,3109);
+  assert.deepEqual([...tint.slice(8,12)],[162,241,230,255]);
+  assert.deepEqual([...tint.slice(12,16)],[83,194,242,255]);
+  const landOnly=hypsometry(land,null,null,'depth',13,3109);
+  assert.deepEqual(tint.slice(16,20),landOnly.slice(16,20));
+  assert.notDeepEqual(tint.slice(0,4),tint.slice(4,8));
+  const alt=hypsometry(land,tile,depths,'elevation',13,3109);
+  assert.deepEqual([...alt.slice(0,4)],[37,154,206,255]);
+  assert.deepEqual(alt.slice(0,4),alt.slice(8,12));
+  assert.deepEqual(tile,original);
+  assert.equal(landOnly[23],0);
+});
+
+test('concurrent color and DEM requests share lake bytes and cancel independently',async()=>{
+  const tile=base();
+  tile.set([127,23,0,255]);
+  let reads=0, landReads=0;
+  const handler=createProtocol({
+    async readArchive(z,x,y,signal){
+      reads++;
+      await new Promise(resolve=>setTimeout(resolve,5));
+      signal.throwIfAborted();
+      return tile;
+    },
+    read:async()=>{landReads++;return base()},encode:a=>a
+  });
+  const mask={url:'lakebed://depth/static/13/10/15'};
+  const ctrl=new AbortController();
+  const color=handler(mask,ctrl);
+  const dem=handler({url:'lakebed://static/13/10/15'},new AbortController());
+  ctrl.abort();
+  await assert.rejects(color,{name:'AbortError'});
+  assert.equal(height((await dem).data,0),-233);
+  assert.deepEqual((await handler(mask,new AbortController())).data,hypsometry(base(),tile,null,'depth',13,15));
+  assert.equal(reads,1);
+  assert.equal(landReads,1);
+});
+
+test('pitched terrain keeps native Z13 data and palette changes leave terrain intact',()=>{
+  const touched=[];
+  const sources=Object.fromEntries(['dem','tint'].map(id=>
+    [id,{setTiles:()=>touched.push(id)}]));
+  const mesh={deltaZoom:1,tileSize:1024,tileManager:{tileSize:1024}};
+  const map={getSource:id=>sources[id],terrain:{tileManager:mesh}};
+  alignTerrain(map);
+  assert.equal(mesh.deltaZoom,0);
+  assert.equal(mesh.tileSize,512);
+  assert.equal(mesh.tileManager.tileSize,512);
+  for (const src of Object.values(sources)) {
+    assert.equal(src.calculateTileZoom(11),13);
+    assert.equal(src.calculateTileZoom(15),15);
+  }
+  updateSources(map,{sources},'metric');
+  assert.deepEqual(touched,['tint']);
+});
+
+test('Mapterhorn matches chuo-shinkansen-3d shading at the edges and center',()=>{
+  const land=base();
+  for (let i=0;i<512*512;i++) {
+    const h=100+3*(i%512)+2*(i>>9);
+    set(land,4*i,0x800000+h*256);
+  }
+  const original=land.slice();
+  const result=hypsometry(land,null,null,'depth',13,3109);
+  const pixel=i=>[...result.subarray(i*4,i*4+4)];
+  // Reference shadeTerrarium on the same east- and south-facing gradient.
+  assert.deepEqual(pixel(0),[180,235,111,255]);
+  assert.deepEqual(pixel(256*513),[214,170,103,255]);
+  assert.deepEqual(pixel(512*512-1),[255,203,105,255]);
+  assert.deepEqual(land,original);
+});
+
+test('all lake scales include their reference levels and published depths',()=>{
+  assert.equal(sites.length,67);
+  for(const site of sites) {
+    const [low,high]=lakeRange(site,'elevation');
+    assert.ok(Number.isFinite(low) && Number.isFinite(high) && high>low);
+    assert.ok(high-low>=site.maxDepth-1e-6);
+  }
+  const range=(name,m)=>lakeRange(sites.find(s=>s.name===name),m);
+  assert.deepEqual(range('田沢湖','elevation'),[-174.4,249]);
+  assert.deepEqual(range('ウトナイ湖','depth'),[0,1]);
+  assert.deepEqual(range('北潟湖','elevation'),[-3.44,.38]);
+});
+
+test('view stretch rejects outliers, handles flat terrain and separates lake pixels',()=>{
+  assert.deepEqual(stretch([0,...Array(50).fill(100),...Array(50).fill(200),9000],2),[100,200]);
+  assert.deepEqual(stretch(Array(32).fill(0),.1,true),[0,.1]);
+  assert.equal(stretch([],2),null);
+  const ground=base(), lake=base(), depths=new Int32Array(512*512);
+  for (let x=0;x<64;x++) {
+    set(ground,4*x,0x800000+256*(x<32?1000:100+x));
+    if (x<32) {
+      set(lake,4*x,0x800000-256*x);
+      depths[x]=x;
+    }
+  }
+  const map={getZoom:()=>13,getCanvas:()=>({clientWidth:64,clientHeight:48}),getCenterElevation:()=>0,
+    transform:{screenPointToMercatorCoordinateAtZ:({x})=>({x:x/(512*8192),y:0})}};
+  const tiles=new Map([['13/0/0',{ground,lake,depths}]]);
+  assert.deepEqual(visibleRanges(map,tiles,'depth',true),{land:[132,163],water:[0,.31]});
+  assert.deepEqual(visibleRanges(map,tiles,'elevation',true).water,[-31,0]);
+});
+
+test('auto contrast uses full blue scale and never modifies DEM or fixed colors',async()=>{
+  const ground=base(),lake=base();
+  for(let i=0;i<3;i++) {
+    set(ground,4*i,0x800000+256*20);
+    set(lake,4*i,0x800000-256*i);
+  }
+  const original=lake.slice();
+  const handler=createProtocol({read:async()=>ground,readArchive:async()=>lake,encode:a=>a});
+  const request=s=>handler({url:'lakebed://'+s},new AbortController());
+  const uri='elevation/static/13/7296/3109';
+  const fixed=await request(uri);
+  const auto=await request(uri+'?range=10,30,-2,0');
+  assert.ok(auto.data[0]-auto.data[8]>80);
+  assert.deepEqual((await request(uri)).data,fixed.data);
+  assert.deepEqual(lake,original);
+  assert.deepEqual((await request('static/13/7296/3109')).data,merge(ground,lake));
+  await assert.rejects(request(uri+'?range=10,10,-2,0'));
+});
+
+test('Z16 land and the matching Z13 lake pixels stay aligned at sub-tile edges',async()=>{
+  const land=base(), lake=base(), reads=[];
+  const origin=4*(64*3+512*64*5);
+  set(lake,origin,0x800000-256);
+  set(lake,origin+4*(63+63*512),0x800000+3*256);
+  set(land,4*8,0x800000+118*256+255);
+  const handler=createProtocol({
+    read:async url=>{reads.push(url);return land;},
+    readArchive:async(z,x,y)=>{assert.deepEqual([z,x,y],[13,10,15]);return lake;},
+    encode:a=>a
+  });
+  const {data}=await handler({url:'lakebed://static/16/83/125'},new AbortController());
+  assert.deepEqual(reads,['https://tiles.mapterhorn.com/16/83/125.webp']);
+  assert.equal(source().maxzoom,16);
+  assert.equal(height(data,0),-1);
+  assert.equal(height(data,4*(7+512*7)),-1);
+  assert.equal(height(data,4*8),118+255/256);
+  assert.equal(height(data,data.length-4),3);
+});
+
+test('a missing Z16 and Z15 use the correct Z14 quadrant, preserving live depth',async()=>{
+  const attempts=[], land=base();
+  set(land,4*(128*3+512*128),0x800000+50*256);
+  let observed;
+  const handler=createProtocol({
+    read:async url=>{
+      if(url.endsWith('.webp')){
+        attempts.push(url.split('/').slice(-3).join('/'));
+        return url.includes('/14/')?land:null;
+      }
+      if(!url.endsWith('/20/31.png'))return null;
+      const bytes=grid();
+      set(bytes,4*(192+256*64),url.includes('_standard')?2000:500);
+      return bytes;
+    },encode:a=>a,
+    onLake:(m,k,l,g,d,z)=>{observed=[height(g,0),d[0],z];}
+  });
+  const {data}=await handler({url:'lakebed://live/16/83/125'},new AbortController());
+  assert.deepEqual(attempts,['16/83/125.webp','15/41/62.webp','14/20/31.webp']);
+  assert.deepEqual(observed,[50,500,14]);
+  assert.equal(height(data,0),15);
+  assert.equal(height(data,4*7),15);
+});

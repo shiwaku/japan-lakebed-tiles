@@ -1,0 +1,234 @@
+import {levels} from './levels.js';
+import {depthsFromBed, hypsometry} from './colors.js';
+// Geospatial Information Authority of Japan, signed centimetres (0x800000 = NA).
+export function cm(bytes, i) {
+  const n = bytes[i] * 65536 + bytes[i + 1] * 256 + bytes[i + 2];
+  return !bytes[i + 3] || n === 0x800000 ? null : n > 0x800000 ? n - 0x1000000 : n;
+}
+
+export function height(bytes, i) {
+  return bytes[i + 3] ? bytes[i] * 256 + bytes[i + 1] + bytes[i + 2] / 256 - 32768 : null;
+}
+
+// GSI 14/256 and Terrarium 13/512 share a pixel grid. Round only after subtraction.
+export function place(out, depth, surface, dx, dy, depths) {
+  if (depth.length !== 256 ** 2 * 4 || depth.length !== surface.length ||
+      out.length !== 512 ** 2 * 4) throw Error('タイルサイズが不正です');
+  for (let j = 0; j < 256; j++) {
+    let p = (j * 256) * 4, q = ((dy * 256 + j) * 512 + dx * 256) * 4;
+    for (let k = 0; k < 256; k++, p += 4, q += 4) {
+      const d = cm(depth, p), s = cm(surface, p);
+      if (d === null || d < 0 || s === null) continue;
+      const v = 0x800000 + Math.round((s - d) * 256 / 100);
+      if (v < 0 || v > 0xffffff) throw Error('標高が Terrarium の範囲外です');
+      if (depths) depths[q/4] = d;
+      out[q] = v >>> 16;
+      out[q+1] = (v >>> 8) & 255;
+      out[q+2] = v & 255;
+      out[q+3] = 255;
+    }
+  }
+  return out;
+}
+
+export function merge(base, lake) {
+  if (!lake) return base;
+  if (lake.length !== base.length) throw Error('標高タイルの寸法が一致しません');
+  const out = base.slice();
+  for (let i = 0; i < lake.length; i += 4) {
+    if (lake[i+3] !== 255) continue;
+    out[i] = lake[i];
+    out[i+1] = lake[i+1];
+    out[i+2] = lake[i+2];
+    out[i+3] = 255;
+  }
+  return out;
+}
+
+export async function readImage(url, size, signal) {
+  const response = await fetch(url, {signal});
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw Error('HTTP ' + response.status + ' ' + url);
+  return decodeImage(await response.blob(), size, url);
+}
+
+export async function decodeImage(blob, size, url) {
+  const img = await createImageBitmap(blob, {
+    colorSpaceConversion: 'none', premultiplyAlpha: 'none'
+  });
+  try {
+    if (img.width !== size || img.height !== size) throw Error('予期しない画像サイズ ' + url);
+    const ctx = new OffscreenCanvas(size, size).getContext('2d', {willReadFrequently:true});
+    ctx.drawImage(img, 0, 0);
+    return ctx.getImageData(0, 0, size, size).data;
+  } finally { img.close(); }
+}
+
+export async function toPng(bytes) {
+  const canvas = new OffscreenCanvas(512, 512);
+  const data = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length);
+  canvas.getContext('2d').putImageData(new ImageData(data, 512, 512), 0, 0);
+  return (await canvas.convertToBlob({type:'image/png'})).arrayBuffer();
+}
+
+export const LAKE_ZOOM=13, MAX_DEM_ZOOM=16;
+
+// Select the child's footprint in the original parent tile. Copy complete
+// numeric pixels (RGBA or signed centimetres), never interpolate RGB channels.
+function childPixels(bytes, delta, x, y) {
+  if (!bytes || !delta) return bytes;
+  const size=512>>delta;
+  const origin=(y%2**delta)*size*512+(x%2**delta)*size;
+  const src=new Uint32Array(bytes.buffer,bytes.byteOffset,512*512);
+  const out=new bytes.constructor(bytes.length);
+  const dest=new Uint32Array(out.buffer);
+  for(let j=0;j<512;j++) {
+    const start=origin+(j>>delta)*512;
+    for(let i=0;i<512;i++) dest[j*512+i]=src[start+(i>>delta)];
+  }
+  return out;
+}
+
+export const GSI = 'https://cyberjapandata.gsi.go.jp/xyz';
+export const BASE = 'https://tiles.mapterhorn.com';
+
+export async function convert(x, y, signal, read = readImage, root = GSI, depths) {
+  const lake = new Uint8ClampedArray(512 * 512 * 4);
+  // Do not request a surface for missing depth tiles.
+  for (const dy of [0, 1]) {
+    await Promise.all([0, 1].map(async dx => {
+      signal?.throwIfAborted();
+      const path = '/14/' + (2*x+dx) + '/' + (2*y+dy) + '.png';
+      const d = await read(root + '/lakedepth' + path, 256, signal);
+      if (!d) return;
+      const s = await read(root + '/lakedepth_standard' + path, 256, signal);
+      if (!s) throw Error("基準水面タイルがありません " + path);
+      place(lake, d, s, dx, dy, depths);
+    }));
+  }
+  return lake;
+}
+
+// Share the same numeric pixels between the relief and its colored raster.
+// Cancel a fetch only when both layers have abandoned it.
+function sharedTiles(limit) {
+  const cache=new Map(), pending=new Map();
+  return async (key, signal, load) => {
+    signal.throwIfAborted();
+    if (cache.has(key)) return cache.get(key);
+    let job=pending.get(key);
+    if (!job) {
+      const ctrl=new AbortController();
+      job={ctrl,users:0};
+      pending.set(key,job);
+      job.promise=Promise.resolve().then(()=>load(ctrl.signal)).then(result=>{
+        ctrl.signal.throwIfAborted();
+        if (cache.size>=limit) cache.delete(cache.keys().next().value);
+        cache.set(key,result);
+        return result;
+      }).finally(()=>{
+        if (pending.get(key)===job) pending.delete(key);
+      });
+    }
+    job.users++;
+    const cancel=()=>{
+      if (--job.users===0 && pending.get(key)===job) {
+        pending.delete(key);
+        job.ctrl.abort();
+      }
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    try { return await job.promise; }
+    finally { signal.removeEventListener('abort',cancel); }
+  };
+}
+
+export function createProtocol({read = readImage, encode = toPng, base = BASE,
+    gsi = GSI, readArchive, onLake = () => {}, onError = () => {}} = {}) {
+  const ground=sharedTiles(32), overlays=sharedTiles(32);
+  async function terrain(z,x,y,signal) {
+    const key=[z,x,y].join('/');
+    const data=await ground(key,signal,s=>read(base+'/'+key+'.webp',512,s));
+    if(data) return {land:data,level:z};
+    if(z<=LAKE_ZOOM) throw Error('背景の標高を取得できません '+key);
+    // Only a missing tile (204/404) falls back. Keep the actual source zoom.
+    const parent=await terrain(z-1,x>>1,y>>1,signal);
+    return {land:childPixels(parent.land,1,x,y),level:parent.level};
+  }
+  return async ({url}, {signal}) => {
+    const [address,query]=url.split('?');
+    const match = /^lakebed:\/\/(?:(depth|elevation)\/)?(live|static|base)\/(\d+)\/(\d+)\/(\d+)$/.exec(address);
+    if (!match) throw Error('不正なタイル URL');
+    const [, metric, mode, z, x, y] = match;
+    const bounds=query && new URLSearchParams(query).get('range');
+    const ranges=bounds ? bounds.split(',').map(Number) : null;
+    if (ranges && (ranges.length!==4 || !ranges.every(Number.isFinite) ||
+        ranges[0]>=ranges[1] || ranges[2]>=ranges[3])) throw Error('段彩の範囲が不正です');
+    if (+z > MAX_DEM_ZOOM || +x >= 2**z || +y >= 2**z) throw Error('タイル範囲外');
+    signal.throwIfAborted();
+    const key = [z,x,y].join('/');
+    const landPromise=terrain(+z,+x,+y,signal);
+    const delta=Math.max(0,+z-LAKE_ZOOM);
+    const px=x>>delta, py=y>>delta;
+    const parentKey=[LAKE_ZOOM,px,py].join('/');
+    const lakePromise=mode==='base' || +z<LAKE_ZOOM ? null :
+      overlays(mode+'/'+parentKey,signal,async s=>{
+        if (mode==='static') {
+          const lake=await readArchive(LAKE_ZOOM,px,py,s);
+          return {lake, depths:depthsFromBed(lake,levels[parentKey])};
+        }
+        const depths=new Int32Array(512*512);
+        const lake=await convert(px,py,s,read,gsi,depths);
+        return {lake,depths};
+      }).catch(error=>{
+        signal.throwIfAborted();
+        onError(error);
+        return null;
+      });
+    const [{land,level},overlay]=await Promise.all([landPromise,lakePromise]);
+    signal.throwIfAborted();
+    const lake=childPixels(overlay?.lake || null,delta,+x,+y);
+    const depths=childPixels(overlay?.depths || null,delta,+x,+y);
+    if (+z>=LAKE_ZOOM) onLake(mode,key,lake,land,depths,level);
+    const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,LAKE_ZOOM) : merge(land,lake));
+    signal.throwIfAborted();
+    return {data};
+  };
+}
+
+export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院の湖水深・基準水面標高タイルを加工</a> · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>';
+
+export function source(mode = 'live') {
+  return {type:'raster-dem', encoding:'terrarium', tileSize:512, minzoom:LAKE_ZOOM, maxzoom:MAX_DEM_ZOOM,
+    tiles:['lakebed://' + mode + '/{z}/{x}/{y}'], attribution};
+}
+
+// MapLibre GL JS 5.24 uses an extra parent level for the terrain mesh.
+// Match the mesh and raster sources at each zoom, keeping Z13 as a floor,
+// including far tiles that would otherwise fall below minzoom at high pitch.
+export function alignTerrain(map) {
+  for (const id of ['dem','tint']) {
+    const src=map.getSource(id);
+    if (src) {
+      src.roundZoom=false;
+      src.calculateTileZoom=zoom=>Math.max(LAKE_ZOOM,zoom);
+    }
+  }
+  const mesh=map.terrain?.tileManager;
+  if (mesh) {
+    mesh.deltaZoom=0;
+    mesh.tileSize=mesh.tileManager.tileSize=512;
+  }
+}
+
+// Keep the GL style and camera intact while swapping the numeric source.
+export function updateSources(map, view, changed) {
+  if (changed==='terrain') {
+    map.setTerrain(view.terrain || null);
+    alignTerrain(map);
+    return;
+  }
+  for (const [id,source] of Object.entries(view.sources)) {
+    if (id==='tint' || changed==='mode') map.getSource(id)?.setTiles(source.tiles);
+  }
+}

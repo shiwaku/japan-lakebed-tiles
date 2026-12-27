@@ -1,0 +1,29 @@
+# Local inputs, intermediates and generated tiles
+/data/
+/work/
+/output/
+*.pmtiles
+*.mbtiles
+
+# Local environment
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+Thumbs.db
+.DS_Store
+
+/node_modules/
+/web/vendor/
+/web/tiles/
+
+# Credentials and machine-specific files
+.aws/
+.npmrc
+*.pem
+*.p12
+*.key
+*.py[cod]
+.pytest_cache/
+*.part

@@ -1,0 +1,39 @@
+name: Build lakebed PMTiles for review
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lakebed-review
+  cancel-in-progress: false
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt
+      - run: |
+          npm run build
+          npm test
+          python -m unittest -v
+          python tests/compare.py
+      - run: python lakebed.py --discover
+      - run: python verify.py --lakes docs/lakes.csv
+      - run: python build_levels.py --archive web/japan-lakebed-tiles.pmtiles
+      - uses: actions/upload-artifact@v7
+        with:
+          name: japan-lakebed-tiles-review
+          path: |
+            web/japan-lakebed-tiles.pmtiles
+            web/levels.js
+          if-no-files-found: error
+          retention-days: 7

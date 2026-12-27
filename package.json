@@ -1,0 +1,10 @@
+{
+  "name": "japan-lakebed-tiles",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/lake.test.mjs",
+    "build": "python prepare.py",
+    "start": "python prepare.py && python serve.py"
+  }
+}

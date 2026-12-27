@@ -1,0 +1,233 @@
+import {lakeRange,visibleRanges,gridZoom} from './ranges.js';
+import {PMTiles} from './vendor/pmtiles.js';
+import {archiveUrl, local, generated, baseUrl} from './config.js';
+import {sites} from './lakes.js';
+import {decodeImage,createProtocol, height, source, MAX_DEM_ZOOM, alignTerrain, updateSources} from './lake.js';
+import {scales,bands,elevationGradient} from './colors.js';
+import {mountPale} from './names.js';
+const el = id => document.getElementById(id);
+function linearTicks(id,[min,max]) {
+  const ticks=el(id).nextElementSibling;
+  ticks.className='ticks linear';
+  const decimals=max-min<.4?3:2;
+  const count=Math.max(Math.abs(max),Math.abs(min))>=1000 && max-min<100?2:4;
+  ticks.replaceChildren(...Array.from({length:count+1},(_,i)=>{
+    const tick=document.createElement('span');
+    tick.textContent=Number((min+(max-min)*i/count).toFixed(decimals));
+    if(i===count) tick.style.right='0';
+    else tick.style.left=i*100/count+'%';
+    return tick;
+  }));
+}
+
+function legend(id,scale) {
+  const strip=el(id);
+  strip.style.background='';
+  strip.nextElementSibling.className='ticks';
+  strip.replaceChildren();
+  for(const {rgb,value} of bands(scale)) {
+    const chip=document.createElement('i');
+    chip.style.background='rgb('+rgb.join(',')+')';
+    chip.title=value+' m 以上';
+    strip.append(chip);
+  }
+  strip.nextElementSibling.replaceChildren(...scale.map(([value])=>{
+    const tick=document.createElement('span');
+    tick.textContent=value;
+    return tick;
+  }));
+}
+el('ground-ramp').style.background=elevationGradient;
+const groups = new Map();
+for (const [i, site] of sites.entries()) {
+  if (!groups.has(site.region)) {
+    const group = document.createElement('optgroup');
+    group.label = site.region;
+    groups.set(site.region, group);
+    el('lake').append(group);
+  }
+  groups.get(site.region).append(new Option(site.name + '（' + site.prefecture + '）', String(i)));
+}
+const fromHash = () => sites.findIndex(s => encodeURIComponent(s.prefecture + '/' + s.name) === location.hash.slice(1));
+const initial = fromHash();
+el('lake').value = String(initial >= 0 ? initial : sites.findIndex(s => s.name === '田沢湖'));
+const site = () => sites[Number(el('lake').value)];
+el('archive').href = archiveUrl;
+el('archive').textContent = generated ? '生成した PMTiles' : local ? 'ローカル PMTiles' : 'R2 · PMTiles';
+el('static').textContent = generated ? '生成版 ＋ Mapterhorn' : local ? 'ローカル ＋ Mapterhorn' : '湖底 ＋ Mapterhorn';
+const archive = new PMTiles(archiveUrl);
+const lakes = new Map();
+let centerKey;
+const mode = () => el('mode').value;
+const warn = () => el('warning').textContent = 'タイルの取得に失敗しました。接続と配信範囲を確認してください。';
+const protocol = createProtocol({
+  base: baseUrl,
+  async readArchive(z,x,y,signal) {
+    const hit = await archive.getZxy(z,x,y,signal);
+    if (!hit) return null;
+    return decodeImage(new Blob([hit.data],{type:'image/webp'}),512,archiveUrl);
+  },
+  onError:warn,
+  onLake(m, key, lake, ground, depths, level) {
+    if (m !== mode()) return;
+    lakes.delete(key);
+    if (lakes.size >= 28) {
+      const keys=lakes.keys();
+      const first=keys.next().value;
+      lakes.delete(first===centerKey ? keys.next().value : first);
+    }
+    lakes.set(key, {lake,ground,depths,level});
+    inspect();
+  }
+});
+maplibregl.addProtocol('lakebed',protocol);
+
+function inspect() {
+  const {lng,lat}=map.getCenter();
+  const z=gridZoom(map);
+  const u = Math.floor((lng+180)/360 * 2**z*512);
+  const v = Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2 * 2**z*512);
+  const key = z+'/'+Math.floor(u/512)+'/'+Math.floor(v/512);
+  centerKey=key;
+  const tile=lakes.get(key);
+  const offset=4*((v%512)*512+u%512);
+  const h=tile?.lake ? height(tile.lake,offset) : null;
+  const base=tile ? height(tile.ground,offset) : null;
+  el('depth').textContent=h===null||!tile.depths?'—':(tile.depths[offset/4]/100).toFixed(2)+' m';
+  el('baseHeight').textContent=base===null?'—':base.toFixed(2)+' m';
+  el('height').textContent=h===null?'—':h.toFixed(2)+' m';
+  const label=mode()==='base'?'湖底合成オフ':h!==null?'湖底 Z13':'湖底データなし';
+  el('status').textContent=tile ? '中心点　Mapterhorn Z'+tile.level+' ／ '+label :
+    '中心点のタイルを読み込んでいます';
+}
+
+let visible={};
+let needsRange=true;
+function tintUrl() {
+  const metric=el('metric').value;
+  const choice=el('range').value;
+  const auto=choice!=='fixed';
+  const land=auto && visible.land || [0,3776];
+  const localWater=choice==='view' && visible.water;
+  const water=localWater || lakeRange(site(),metric);
+  el('water-legend').hidden=mode()==='base';
+  linearTicks('ground-ramp',land);
+  el('land-source').textContent=auto && visible.land?' · 画面内':' · 全国';
+  const strip=el('lake-ramp');
+  if(auto) {
+    strip.replaceChildren();
+    strip.style.background='linear-gradient(90deg,'+scales[metric].map(s=>s[1]).join(',')+')';
+    linearTicks('lake-ramp',water);
+  } else legend('lake-ramp',scales[metric]);
+  el('water-source').textContent=!auto?'全国固定':localWater?'画面内の湖底を基準':site().name+'の公表深度を基準';
+  const suffix=auto?'?range='+[...land,...water].join(','):'';
+  return 'lakebed://'+metric+'/'+mode()+'/{z}/{x}/{y}'+suffix;
+}
+
+let currentUrl=tintUrl();
+function refreshTint() {
+  const url=tintUrl();
+  if (url===currentUrl) return;
+  currentUrl=url;
+  map.getSource('tint').setTiles([url]);
+}
+
+function style() {
+  const view={
+    version:8,
+    sources:{dem:source(mode()), tint:{
+      type:'raster', tileSize:512,minzoom:13,maxzoom:MAX_DEM_ZOOM,
+      tiles:[currentUrl]
+    }},
+    layers:[
+      {id:'paper',type:'background',paint:{'background-color':'#ffffff'}},
+      {id:'hypsometry',type:'raster',source:'tint',
+        paint:{'raster-opacity':Number(el('shade').value)/100,'raster-fade-duration':0,
+          'raster-opacity-transition':{duration:0,delay:0}}}
+    ],
+    ...(el('terrain').checked?{terrain:{source:'dem',exaggeration:1.5}}:{})
+  };
+  return view;
+}
+
+const map=new maplibregl.Map({container:'map',style:style(),center:site().center,
+  zoom:13.05,minZoom:13,maxZoom:17,maxPitch:60,pitch:44,bearing:-15,renderWorldCopies:false,
+  maxBounds:[[122,20],[154,46]],attributionControl:false});
+map.addControl(new maplibregl.AttributionControl({compact:false}));
+map.addControl(new maplibregl.NavigationControl());
+map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
+if (matchMedia('(max-width:620px), (max-height:620px)').matches) el('key').open=false;
+map.on('style.load',()=>alignTerrain(map));
+let resetPale;
+mountPale(map,maplibregl,style).then(reset=>{resetPale=reset}).catch(error=>{
+  console.error(error);el('pale-warning').textContent='淡色地図を読み込めませんでした。';
+});
+map.on('move',inspect);
+// Recolor just once after the camera and DEM settle. Replacing the tint
+// source also fires idle, so do not measure again until the next move.
+map.on('moveend',()=>{needsRange=true});
+map.on('resize',()=>{needsRange=true});
+function measure() {
+  const choice=el('range').value;
+  if(choice!=='fixed') {
+    visible=visibleRanges(map,lakes,el('metric').value,choice==='view');
+  }
+  needsRange=false;
+  refreshTint();
+}
+map.on('idle',()=>{
+  inspect();
+  if(needsRange) measure();
+});
+el('range').onchange=el('metric').onchange=()=>{
+  if (map.areTilesLoaded() && !map.isMoving()) measure();
+  else needsRange=true;
+};
+map.on('error',e=>{
+  console.error(e.error);
+  warn();
+});
+el('lake').onchange=()=>{
+  el('warning').textContent='';
+  history.replaceState(null, '', '#' + encodeURIComponent(site().prefecture + '/' + site().name));
+  visible={};
+  needsRange=true;
+  // Wait for the new location before recoloring. Updating the previous
+  // tiles here can race with their cancellation during a long jump.
+  map.jumpTo({center:site().center,zoom:13.05});
+  inspect();
+};
+el('names').onchange=()=>{el('pale').style.visibility=el('names').checked?'visible':'hidden'};
+el('shade').oninput=()=>{
+  el('shadeValue').textContent=el('shade').value+'%';
+  map.setPaintProperty('hypsometry','raster-opacity',el('shade').value/100);
+};
+el('opacity').oninput=()=>{
+  el('pale').style.opacity=el('opacity').value/100;
+  el('opacityValue').textContent=el('opacity').value+'%';
+};
+el('mode').onchange=el('terrain').onchange=e=>{
+  const changed=e.target.id;
+  needsRange=true;
+  if(changed==='mode') {
+    lakes.clear();
+    visible={};
+    currentUrl=tintUrl();
+  }
+  el('warning').textContent='';
+  const view=style();
+  updateSources(map,view,changed);
+  resetPale?.(view,changed);
+  if(e.target.id==='terrain')map.easeTo({pitch:el('terrain').checked?44:0,duration:400});
+  inspect();
+};
+archive.getMetadata().then(meta=>{
+  if (meta?.encoding==='terrarium' && meta.format==='webp' && meta.zoom===13 && meta.tileSize===512) {
+    el('count').textContent='湖底 Z13 · ' + meta.tiles + ' 枚';
+  } else {
+    throw Error('Unexpected PMTiles metadata');
+  }
+}).catch(e=>{
+  console.error(e);
+  if (mode()==='static') el('warning').textContent='PMTiles を読めません。接続を確認するか、動的変換を選んでください。';
+});
