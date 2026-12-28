@@ -95,20 +95,30 @@ export function fitLake({bounds,width,height,padding,bearing,pitch,maxDepth,minZ
   return {center,zoom,fits:inside};
 }
 
+// Try every free area. One that holds the whole lake comes first, then the one
+// that shows it larger, then the roomier one.
+export function fitBest({areas,...view}) {
+  requireThat(Array.isArray(areas) && areas.length>0,'no free area for the lake');
+  const room=p=>(view.width-p.left-p.right)*(view.height-p.top-p.bottom);
+  return areas.map(padding=>({...fitLake({...view,padding}),padding}))
+    .sort((a,b)=>b.fits-a.fits || b.zoom-a.zoom || room(b.padding)-room(a.padding))[0];
+}
+
 // Height kept for the attribution, which is still empty on the first fit.
 const FOOTER=40;
 
-// Use the larger free area: between the panel and the button column, or below
+// Padding for the free areas: between the panel and the button column, and below
 // both of them. Boxes are measured on screen, so touch sizes are respected.
-export function viewPadding({panel,buttons,footer}={}, width, height, margin=12) {
+export function freeAreas({panel,buttons,footer}={}, width, height, margin=12) {
   const {left,top,right,bottom}=panel ?? {};
   requireThat(finite(left,top,right,bottom) && left<=right && top<=bottom,'panel must be a rectangle');
   requireThat(finite(buttons?.left,buttons?.bottom,footer?.top),'buttons and footer must be measured');
   requireThat(finite(width,height,margin) && width>0 && height>0 && margin>=0,'map size must be positive');
   const base=Math.max(FOOTER,height-footer.top)+margin;
-  const beside={top:margin,right:Math.max(0,width-buttons.left)+margin,bottom:base,left:Math.max(0,right)+margin};
-  const below={top:Math.max(bottom,buttons.bottom)+margin,right:margin,bottom:base,left:margin};
-  const area=p=>Math.max(0,width-p.left-p.right)*Math.max(0,height-p.top-p.bottom);
-  requireThat(area(beside)>0 || area(below)>0,'the panel leaves no space for the lake');
-  return area(beside)>=area(below) ? beside : below;
+  const areas=[
+    {top:margin,right:Math.max(0,width-buttons.left)+margin,bottom:base,left:Math.max(0,right)+margin},
+    {top:Math.max(bottom,buttons.bottom)+margin,right:margin,bottom:base,left:margin}
+  ].filter(p=>width-p.left-p.right>0 && height-p.top-p.bottom>0);
+  requireThat(areas.length,'the panel leaves no space for the lake');
+  return areas;
 }

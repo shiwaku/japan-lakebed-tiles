@@ -1,4 +1,4 @@
-import {fitLake,viewPadding} from './fit.js';
+import {fitBest,freeAreas} from './fit.js';
 import {parseView,viewHash} from './view-hash.js';
 import {lakeRange,visibleRanges,gridZoom} from './ranges.js';
 import {PMTiles} from './vendor/pmtiles.js';
@@ -164,10 +164,10 @@ function fitView({bearing,pitch}) {
   const {clientWidth:width,clientHeight:height}=el('map');
   const lake=site();
   const small=()=>{el('warning').textContent='画面が小さいため、湖全体を表示できません。'};
-  let padding;
+  let areas;
   try {
     const box=selector=>document.querySelector(selector).getBoundingClientRect();
-    padding=viewPadding({panel:box('.panel'),buttons:box('#map .maplibregl-ctrl-top-right'),
+    areas=freeAreas({panel:box('.panel'),buttons:box('#map .maplibregl-ctrl-top-right'),
       footer:box('#map .maplibregl-ctrl-scale')},width,height);
   } catch(error) {
     if (!(error instanceof RangeError)) throw error;
@@ -175,9 +175,12 @@ function fitView({bearing,pitch}) {
     small();
     return {bearing,pitch,center:lake.center,zoom:LAKE_ZOOM};
   }
-  const {center,zoom,fits}=fitLake({bounds:lake.bounds,width,height,padding,bearing,pitch,
+  const {center,zoom,fits}=fitBest({bounds:lake.bounds,width,height,areas,bearing,pitch,
     maxDepth:el('terrain').checked?lake.maxDepth:0,minZoom:minZoom()});
-  if (!fits && mode()!=='live') small();
+  // Too large for Z13: the middle of the bounds may be far from the water, so
+  // show the lake around its checkpoint.
+  if (!fits && mode()==='live') return {bearing,pitch,center:lake.center,zoom};
+  if (!fits) small();
   return {bearing,pitch,center,zoom};
 }
 const defaultAngle={bearing:-15,pitch:44};
