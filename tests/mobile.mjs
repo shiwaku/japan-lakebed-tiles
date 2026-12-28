@@ -94,6 +94,41 @@ try {
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(new URL(page.url()).hash, hash);
   }
+  // Selecting a lake, or opening a link by name, must not leave it under the settings.
+  await page.setViewportSize({width:390,height:844});
+  const open = target => page.evaluate(value => { location.hash = value; }, target);
+  const expanded = () => page.locator('#toggle').getAttribute('aria-expanded');
+  await page.locator('#toggle').tap();
+  await page.locator('#lake').selectOption({label:'猪苗代湖（福島）'});
+  assert.equal(await expanded(), 'false');
+  assert.equal(await page.locator('#settings').isVisible(), false);
+  await page.locator('#toggle').tap();
+  await open('#' + encodeURIComponent('山梨/精進湖'));
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
+  assert.equal(await expanded(), 'false');
+
+  // Live conversion starts at Z13. A shared overview switches to the archive
+  // and says so, instead of changing the shared view and its URL.
+  const wide = '#10.479/37.5055563/140.0703347/-15/44';
+  const note = page.locator('#zoom-note');
+  await page.locator('#toggle').tap();
+  await page.locator('#mode').selectOption('live');
+  assert.match(await note.textContent(), /ズーム 13 以上/);
+  await open(hash);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('田沢湖'));
+  assert.equal(await page.locator('#mode').inputValue(), 'live');
+  assert.equal(await expanded(), 'true');
+  await open(wide);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('猪苗代湖'));
+  assert.equal(await page.locator('#mode').inputValue(), 'static');
+  assert.equal(new URL(page.url()).hash, wide);
+  assert.ok(await note.isVisible());
+  assert.match(await note.textContent(), /切り替えました/);
+  await page.locator('#lake').selectOption({label:'田沢湖（秋田）'});
+  assert.equal(await note.isVisible(), false);
+  await open(hash);
+  await page.waitForFunction(value => location.hash === value, hash);
+
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.locator('#mode').isVisible());
   assert.equal(await page.locator('#toggle').isVisible(), false);

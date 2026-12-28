@@ -188,7 +188,11 @@ const map=new maplibregl.Map({container:'map',style:style(),minZoom:minZoom(),ma
 map.addControl(new maplibregl.AttributionControl({compact:false}));
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
-const noteZoom=()=>{el('zoom-note').hidden=mode()!=='live'};
+const liveNote='「地理院から動的変換」はズーム 13 以上で表示します。大きな湖は全体が収まりません。';
+function noteZoom(text=mode()==='live' ? liveNote : '') {
+  el('zoom-note').textContent=text;
+  el('zoom-note').hidden=!text;
+}
 noteZoom();
 const toggle=el('toggle');
 function showSettings(open) {
@@ -245,6 +249,9 @@ map.on('error',e=>{
 });
 el('lake').onchange=()=>{
   el('warning').textContent='';
+  noteZoom();
+  // On a phone the open settings would cover the lake that was just chosen.
+  showSettings(false);
   visible={};
   needsRange=true;
   // Wait for the new location before recoloring. Updating the previous
@@ -262,9 +269,7 @@ el('opacity').oninput=()=>{
   el('pale').style.opacity=el('opacity').value/100;
   el('opacityValue').textContent=el('opacity').value+'%';
 };
-el('mode').onchange=el('terrain').onchange=e=>{
-  const changed=e.target.id;
-  needsRange=true;
+function applySource(changed) {
   if(changed==='mode') {
     // Raise the limit before requesting tiles from the new source.
     map.setMinZoom(minZoom());
@@ -273,10 +278,14 @@ el('mode').onchange=el('terrain').onchange=e=>{
     visible={};
     currentUrl=tintUrl();
   }
-  el('warning').textContent='';
   const view=style();
   updateSources(map,view,changed);
   resetPale?.(view,changed);
+}
+el('mode').onchange=el('terrain').onchange=e=>{
+  needsRange=true;
+  el('warning').textContent='';
+  applySource(e.target.id);
   if(e.target.id==='terrain')map.easeTo({pitch:el('terrain').checked?44:0,duration:400});
   inspect();
 };
@@ -289,10 +298,17 @@ window.addEventListener('hashchange',event=>{
   el('warning').textContent='';
   if (el('terrain').checked!==view.terrain) {
     el('terrain').checked=view.terrain;
-    const next=style();
-    updateSources(map,next,'terrain');
-    resetPale?.(next,'terrain');
+    applySource('terrain');
   }
+  noteZoom();
+  // Live conversion cannot show a shared overview. Use the archive instead of
+  // changing the zoom and the URL that were shared.
+  if (mode()==='live' && view.camera?.zoom<LAKE_ZOOM) {
+    el('mode').value='static';
+    applySource('mode');
+    noteZoom('共有された広域の視点を表示するため、地形を「湖底 ＋ Mapterhorn」に切り替えました。');
+  }
+  if (!view.camera) showSettings(false);
   visible={};
   needsRange=true;
   jumpCamera(map,view.camera || fitView(defaultAngle));
