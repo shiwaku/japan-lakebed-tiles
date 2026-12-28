@@ -106,6 +106,32 @@ test('one failed child keeps the other lakes, warns and is retried',async()=>{
   assert.equal(errors,1);
 });
 
+test('a shared child failure keeps each overview on its own pixel grid',async()=>{
+  let reads=0, errors=0;
+  const tiles=new Map();
+  const handler=createProtocol({index:{'13/40/60':10000,'13/41/60':10000},
+    read:async()=>blank(),encode:a=>a,onError:()=>errors++,
+    onLake:(mode,key,lake,ground,depths)=>tiles.set(key,{lake,depths}),
+    readArchive:async(z,x)=>{
+      reads++;
+      if (x===40) throw Error('503');
+      const a=blank();
+      for (let j=0;j<4;j++) for (let i=0;i<4;i++) set(a,i,j,60);
+      return a;
+    }});
+  const keys=['11/10/15','12/20/30'];
+  await Promise.all(keys.map(key=>handler({url:'lakebed://static/'+key},signal())));
+  assert.equal(reads,2);
+  assert.equal(errors,2);
+  // The second child's left edge is 128 pixels from the origin at Z11, 256 at Z12.
+  for (const [key,x,empty] of [[keys[0],128,256],[keys[1],256,128]]) {
+    const {lake,depths}=tiles.get(key);
+    assert.equal(height(lake,4*x),60,key);
+    assert.equal(depths[x],4000,key);
+    assert.equal(height(lake,4*empty),null,key);
+  }
+});
+
 test('aborting an overview stops its remaining child reads',async()=>{
   const index=Object.fromEntries(Array.from({length:64},(_,i)=>['13/'+(40+i%8)+'/'+(56+(i>>3)),0]));
   let reads=0, errors=0;

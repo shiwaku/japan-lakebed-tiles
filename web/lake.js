@@ -215,8 +215,13 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
         errors.push(error);
       }
     }));
-    // Show the other lakes, but throw so that the gap is reported and not cached.
-    if (errors.length) throw Object.assign(errors[0],{partial:out});
+    // A failed child read can be shared by several zooms. Keep the partial
+    // pixels on this overview's own error so other grids cannot overwrite them.
+    if (errors.length) {
+      const error=new AggregateError(errors,'湖底タイルの一部を取得できません '+[z,x,y].join('/'));
+      error.partial=out;
+      throw error;
+    }
     return out;
   }
   async function terrain(z,x,y,signal) {
