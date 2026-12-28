@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e7f0ed;color:#102f39;font:14px/1.6 system-ui,sans-serif}
-#map,#pale{position:fixed;inset:0}#map .maplibregl-ctrl{pointer-events:auto}#pale{pointer-events:none;mix-blend-mode:multiply;opacity:1}
+#map,#pale{position:fixed;inset:0}#map .maplibregl-ctrl{pointer-events:auto}#pale{pointer-events:none;mix-blend-mode:multiply}
 #map .maplibregl-control-container{position:absolute;inset:0;z-index:1;pointer-events:none}.panel{z-index:2}#target{z-index:1}
 .panel{position:absolute;top:18px;left:18px;width:min(354px,calc(100% - 85px));padding:18px;
 background:#ffffffef;box-shadow:0 6px 22px #102f3920;border:1px solid #fff;border-radius:14px}
@@ -26,20 +26,19 @@ output{display:block;color:#113a44;font-size:21px;font-variant-numeric:tabular-n
 p{margin:8px 0 0;color:#38565e;font-size:12px}hr{border:0;border-top:1px solid #dae5e4;margin:14px 0 10px}
 #warning{color:#92340b}#target{position:fixed;left:50%;top:50%;width:14px;height:14px;transform:translate(-50%,-50%);
 border:3px solid #fff;border-radius:50%;background:#e65f22;box-shadow:0 0 0 1px #122934;pointer-events:none}
-.ramp{display:flex;height:11px;border-radius:3px;overflow:hidden;margin-top:4px}
-.ramp i{flex:1}.ticks{display:flex;font-size:10px;color:#42646a;font-variant-numeric:tabular-nums;justify-content:space-between}
-.ticks span{width:3em;text-align:center}.ticks span:first-child{text-align:left}.ticks span:last-child{text-align:right}
+.ramp{height:11px;border-radius:3px;margin-top:4px}
+.ticks{position:relative;height:16px;font-size:10px;color:#42646a;font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.ticks span:first-child,.ticks span:last-child{transform:none}
 details{margin:10px 0 0;padding-top:9px;border-top:1px solid #d9e6e2;font-size:12px}
-summary{cursor:pointer;font-weight:650}#metric{font-size:12px;padding:2px 6px;width:auto}
-.blend input{width:29%;margin-left:auto}input{accent-color:#087e7d}
-.switches,.blend{display:flex;align-items:center;gap:6px;font-size:13px}
-.switches label,.blend label{justify-content:start;gap:3px;margin:4px 0}
+summary{cursor:pointer;font-weight:650}
+input{accent-color:#087e7d}
+.switches{display:flex;align-items:center;gap:6px;font-size:13px}
+.switches label{justify-content:start;gap:3px;margin:4px 0}
 .switches label+label{margin-left:auto}
-.switches input{margin:0 3px 0 0}.blend{margin:1px 0 7px}.blend span{min-width:2.8em;text-align:right}
+.switches input{margin:0 3px 0 0}
 #ground-ramp{margin-top:5px}
-.linear{position:relative;height:16px}.linear span{position:absolute;width:auto;transform:translateX(-50%)}
-.linear span:first-child,.linear span:last-child{transform:none}
-#range,#relief{font-size:12px}
+#relief{font-size:12px}
 .scale-name{margin-top:8px}
 #warning:empty,#pale-warning:empty{display:none}#pale-warning{color:#92340b}
 .info{font-size:11px;gap:5px;flex-wrap:wrap}#count{margin-right:0}
@@ -134,7 +133,7 @@ body > #profile-start{display:none}
 small,h1,hr{display:none}
 .heading{display:flex;align-items:center;gap:6px}
 .heading label{margin:0;min-width:0;flex:1;gap:0}
-select,#metric,#range,#relief{min-height:44px;min-width:0;font-size:16px}
+select,#relief{min-height:44px;min-width:0;font-size:16px}
 .heading label span{position:absolute;clip-path:inset(50%)}
 #lake{width:100%;font-weight:650}
 #toggle{
@@ -155,13 +154,11 @@ select,#metric,#range,#relief{min-height:44px;min-width:0;font-size:16px}
   padding:6px 12px 10px;
 }
 .panel.expanded #settings{display:block}
-#settings label,.blend,summary,.info a{min-height:44px;margin:0}
+#settings label,summary,.info a{min-height:44px;margin:0}
 #settings label{gap:5px}
 #settings label+label{margin-top:4px}
 .switches{flex-wrap:wrap;justify-content:space-between;gap:0}
 .switches input{width:22px;height:22px}
-.blend{flex-wrap:wrap;gap:0 8px}
-.blend input{flex:1;min-width:80px;height:44px;margin:0;touch-action:pan-y}
 summary{line-height:44px;font-size:14px}
 #key{margin-top:4px;padding-top:0}
 .info a{display:inline-flex;align-items:center}
@@ -185,8 +182,6 @@ summary{line-height:44px;font-size:14px}
     .values output{white-space:normal}
     #settings label:not(.switches label){flex-wrap:wrap;gap:0}
     #settings select{width:100%}
-    .blend input{order:1;flex-basis:100%}
-    .blend span{margin-left:auto}
   }
 }
 </style>
@@ -205,32 +200,23 @@ summary{line-height:44px;font-size:14px}
 <div class="values"><div>水深<output id="depth">—</output></div><div>湖底標高<output id="height">—</output></div><div>Mapterhorn<output id="baseHeight">—</output></div></div>
 <p id="connection" role="status" hidden><span></span> <button type="button">再読み込み</button></p>
 <p id="status" aria-live="polite">タイルを読み込んでいます</p>
-<p id="zoom-note" role="status" hidden></p>
 <p id="pale-warning" role="alert"></p>
 <p id="warning" role="alert"></p>
 </div>
 <div id="settings">
 <div class="controls">
-<label>地形<select id="mode"><option value="static" id="static">湖底 ＋ Mapterhorn</option><option value="live">地理院から動的変換</option><option value="base">Mapterhorn のみ</option></select></label>
-<label>段彩範囲<select id="range">
-<option value="lake">自動（陸は画面内・湖は全体）</option>
-<option value="view">自動（陸も湖も画面内）</option>
-<option value="fixed">全国固定</option>
-</select></label>
 <label>陸域の陰影<select id="relief">
 <option value="auto">自動</option><option value="weak">弱</option><option value="normal">標準</option>
 <option value="strong">強</option><option value="off">なし</option>
 </select></label>
-<div class="switches"><label><input type="checkbox" id="terrain" checked>立体表示（1倍）</label><label><input type="checkbox" id="names" checked>淡色地図</label></div>
-<div class="blend">段彩の不透明度<input id="shade" aria-label="陰影段彩図の不透明度" type="range" min="0" max="100" value="100"><span id="shadeValue">100%</span></div>
-<div class="blend">最適化ベクトルタイル<input id="opacity" aria-label="淡色地図の不透明度" type="range" min="0" max="100" value="100"><span id="opacityValue">100%</span></div>
+<div class="switches"><label><input type="checkbox" id="terrain" checked>立体表示</label><label><input type="checkbox" id="names" checked>淡色地図</label></div>
 </div>
 <div class="legend">
-<details id="key" open><summary>陰影段彩図の凡例</summary>
-<div class="scale-name">Mapterhorn　標高（m）<span id="land-source"></span></div>
-<div class="ramp" id="ground-ramp"></div><div class="ticks linear"></div>
-<div id="water-legend"><label>湖底の色分け<select id="metric"><option value="depth">水深（m）</option><option value="elevation">湖底標高（m）</option></select></label>
-<div class="ramp" id="lake-ramp"></div><div class="ticks"></div><p id="water-source"></p></div>
+<details id="key" open><summary>凡例</summary>
+<div class="scale-name">陸域の標高（m）<span id="land-source"></span></div>
+<div class="ramp" id="ground-ramp"></div><div class="ticks"></div>
+<div class="scale-name">水深（m）<span id="water-source"></span></div>
+<div class="ramp" id="lake-ramp"></div><div class="ticks"></div>
 </details>
 <p class="info"><a id="archive">PMTiles</a>　<span id="count"></span>　<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a> · <a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">淡色地図を加工</a></p>
 </div>

@@ -38,16 +38,27 @@ export async function mountPale(map,lib,terrainStyle) {
   const camera=()=>({center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),
     bearing:map.getBearing(),roll:map.getRoll(),elevation:map.getCenterElevation()});
   const overlay=new lib.Map({container:'pale',style:style(),...camera(),maxPitch:60,
+    centerClampedToGround:false,trackResize:false,
     interactive:false,attributionControl:false,renderWorldCopies:false,fadeDuration:0});
-  overlay.on('style.load',()=>alignTerrain(overlay));
   overlay.on('error',e=>{
     console.warn(e.error);
     document.getElementById('pale-warning').textContent='淡色地図の一部を読み込めませんでした。';
   });
-  const sync=()=>overlay.jumpTo(camera());
-  map.on('move',sync);
-  map.on('resize',()=>{overlay.resize();sync()});
-  map.on('idle',sync);
+  // During a drag, move fires inside the main map's animation frame. Waiting
+  // for a second frame to paint the overlay leaves the linework one step behind.
+  let needsSync=true;
+  map.on('move',()=>{needsSync=true});
+  map.on('resize',()=>{overlay.resize();needsSync=true});
+  overlay.once('style.load',()=>{
+    alignTerrain(overlay);
+    overlay.jumpTo(camera());
+    map.on('render',()=>{
+      // DEM loads can change the main map's center elevation without a move.
+      if (!needsSync && overlay.getCenterElevation()===map.getCenterElevation()) return;
+      needsSync=false;
+      overlay.jumpTo(camera()).redraw();
+    });
+  });
   map.on('remove',()=>overlay.remove());
-  return (view,changed)=>{updateSources(overlay,view,changed);sync()};
+  return view=>{updateSources(overlay,view,'terrain');needsSync=true};
 }
