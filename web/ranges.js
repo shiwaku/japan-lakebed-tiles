@@ -1,7 +1,7 @@
-import {LAKE_ZOOM,MAX_DEM_ZOOM} from './lake.js';
+import {MIN_ZOOM,MAX_DEM_ZOOM} from './lake.js';
 
 export function gridZoom(map) {
-  return Math.max(LAKE_ZOOM,Math.min(MAX_DEM_ZOOM,Math.floor(map.getZoom())));
+  return Math.max(MIN_ZOOM,Math.min(MAX_DEM_ZOOM,Math.floor(map.getZoom())));
 }
 
 // All display ranges are in metres. NoData and the separate water mask are

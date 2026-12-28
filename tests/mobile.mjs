@@ -94,6 +94,84 @@ try {
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(new URL(page.url()).hash, hash);
   }
+  // Selecting a lake, or opening a link by name, must not leave it under the settings.
+  await page.setViewportSize({width:390,height:844});
+  const open = target => page.evaluate(value => { location.hash = value; }, target);
+  const expanded = () => page.locator('#toggle').getAttribute('aria-expanded');
+  await page.locator('#toggle').tap();
+  await page.locator('#lake').selectOption({label:'猪苗代湖（福島）'});
+  assert.equal(await expanded(), 'false');
+  assert.equal(await page.locator('#settings').isVisible(), false);
+  await page.locator('#toggle').tap();
+  await open('#' + encodeURIComponent('山梨/精進湖'));
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
+  assert.equal(await expanded(), 'false');
+
+  // Live conversion starts at Z13. A shared overview switches to the archive
+  // and says so, instead of changing the shared view and its URL.
+  const wide = '#10.479/37.5055563/140.0703347/-15/44';
+  const note = page.locator('#zoom-note');
+  await page.locator('#toggle').tap();
+  await page.locator('#mode').selectOption('live');
+  assert.match(await note.textContent(), /ズーム 13 以上/);
+  await open(hash);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('田沢湖'));
+  assert.equal(await page.locator('#mode').inputValue(), 'live');
+  assert.equal(await expanded(), 'true');
+  await open(wide);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('猪苗代湖'));
+  assert.equal(await page.locator('#mode').inputValue(), 'static');
+  assert.equal(new URL(page.url()).hash, wide);
+  assert.ok(await note.isVisible());
+  assert.match(await note.textContent(), /切り替えました/);
+  await page.locator('#lake').selectOption({label:'田沢湖（秋田）'});
+  assert.equal(await note.isVisible(), false);
+  await open(hash);
+  await page.waitForFunction(value => location.hash === value, hash);
+
+  // The whole lake fits beside the panel here, although the area below is larger.
+  for (const [width,height] of [[736,414],[768,432]]) {
+    await page.setViewportSize({width,height});
+    await open('#' + encodeURIComponent('茨城/霞ヶ浦'));
+    await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
+    assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) > 9);
+    assert.doesNotMatch(await page.locator('#warning').textContent(), /画面が小さい/);
+    // The fitted center is on land. Switching to live must keep the lake in view.
+    await page.locator('#toggle').tap();
+    await page.locator('#mode').selectOption('live');
+    assert.equal(new URL(page.url()).hash, '#13/36.046913/140.373731/-15/44');
+    await page.locator('#mode').selectOption('static');
+    await page.locator('#toggle').tap();
+    await open(hash);
+    await page.waitForFunction(value => location.hash === value, hash);
+  }
+
+  // A user who has panned away from the selected lake keeps the current center.
+  const away = '#11/39.720359/140.66195/-15/44&lake=' + encodeURIComponent('茨城/霞ヶ浦');
+  await open(away);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
+  await page.locator('#toggle').tap();
+  await page.locator('#mode').selectOption('live');
+  assert.equal(new URL(page.url()).hash, away.replace('#11/', '#13/'));
+  await page.locator('#mode').selectOption('static');
+  await page.locator('#toggle').tap();
+
+  // A lake too large for live conversion opens on its checkpoint, not on the
+  // middle of its bounds, which can leave every part of the lake off screen.
+  await page.setViewportSize({width:844,height:390});
+  const turned = '#13/39.720359/140.66195/-135/44&terrain=0';
+  await open(turned);
+  await page.waitForFunction(value => location.hash === value, turned);
+  await page.locator('#toggle').tap();
+  await page.locator('#mode').selectOption('live');
+  assert.equal(new URL(page.url()).hash, turned);
+  await page.locator('#lake').selectOption({label:'北浦（茨城）'});
+  assert.equal(new URL(page.url()).hash, '#13/36.009985/140.579982/-135/44&terrain=0');
+  await page.locator('#toggle').tap();
+  await page.locator('#mode').selectOption('static');
+  await page.locator('#toggle').tap();
+  await open(hash);
+  await page.waitForFunction(value => location.hash === value, hash);
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.locator('#mode').isVisible());
   assert.equal(await page.locator('#toggle').isVisible(), false);

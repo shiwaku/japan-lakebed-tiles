@@ -3,7 +3,7 @@ import {lakeRange,stretch,visibleRanges} from '../web/ranges.js';
 import {sites} from '../web/lakes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, updateSources} from '../web/lake.js';
+import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, jumpCamera, updateSources} from '../web/lake.js';
 
 import {depthsFromBed,hypsometry} from '../web/colors.js';
 
@@ -140,7 +140,7 @@ test('concurrent color and DEM requests share lake bytes and cancel independentl
   assert.equal(landReads,1);
 });
 
-test('pitched terrain keeps native Z13 data and palette changes leave terrain intact',()=>{
+test('pitched terrain keeps one level per zoom down to the Z9 overview and palette changes leave terrain intact',()=>{
   const touched=[];
   const sources=Object.fromEntries(['dem','tint'].map(id=>
     [id,{setTiles:()=>touched.push(id)}]));
@@ -151,11 +151,25 @@ test('pitched terrain keeps native Z13 data and palette changes leave terrain in
   assert.equal(mesh.tileSize,512);
   assert.equal(mesh.tileManager.tileSize,512);
   for (const src of Object.values(sources)) {
-    assert.equal(src.calculateTileZoom(11),13);
+    assert.equal(src.calculateTileZoom(8),9);
+    assert.equal(src.calculateTileZoom(11),11);
     assert.equal(src.calculateTileZoom(15),15);
   }
+  // Hidden parents are requested as they were with a Z13 floor, never below it.
+  const id=z=>({canonical:{z},scaledTo:id});
+  const levels=z=>mesh.tileManager._addTerrainIdealTiles([id(z)]).map(t=>t.canonical.z);
+  assert.deepEqual([9,12,13,14,16].map(levels),[[9],[12],[13],[14,13,13],[16,15,13]]);
   updateSources(map,{sources},'metric');
   assert.deepEqual(touched,['tint']);
+});
+
+test('jumps release the terrain elevation that MapLibre eases leave frozen',()=>{
+  const calls=[];
+  const map={_elevationFreeze:true,stop(){calls.push('stop');this._elevationFreeze=true;},
+    jumpTo(view){calls.push(view,this._elevationFreeze);}};
+  const view={center:[140,38],zoom:10};
+  jumpCamera(map,view);
+  assert.deepEqual(calls,['stop',view,false]);
 });
 
 test('Mapterhorn matches chuo-shinkansen-3d shading at the edges and center',()=>{
@@ -269,12 +283,12 @@ test('a missing Z16 and Z15 use the correct Z14 quadrant, preserving live depth'
   assert.equal(height(data,4*7),15);
 });
 
-test('camera hashes restore all lake centers, orientation and legacy links',()=>{
+test('camera hashes restore all lake centers and orientation; name links leave the camera to the fit',()=>{
   for (const lake of sites) {
     const camera={center:lake.center,zoom:13.05,bearing:-15,pitch:44};
     const view={lake,camera,terrain:true};
     assert.deepEqual(parseView(viewHash(camera,lake,true)),view);
-    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),view);
+    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),{lake,camera:null,terrain:true});
   }
 });
 
@@ -283,7 +297,8 @@ test('panning away preserves the selected lake and 2D mode',()=>{
   const lake=sites[0];
   assert.deepEqual(parseView(viewHash(camera,lake,false)),{camera,lake,terrain:false});
   assert.equal(parseView('#13/39.720359/140.66195').lake.name,'田沢湖');
-  for (const bad of ['#%zz','#13//140','#13/NaN/140','#12/39/140','#13/39/140/0/90','#13/39/10']) {
+  assert.equal(parseView('#9/39.720359/140.66195').camera.zoom,9);
+  for (const bad of ['#%zz','#13//140','#13/NaN/140','#8.9/39/140','#17.1/39/140','#13/39/140/0/90','#13/39/10']) {
     assert.equal(parseView(bad),null);
   }
 });

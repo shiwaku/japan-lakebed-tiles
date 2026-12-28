@@ -42,6 +42,17 @@ Windows で Python が `UNSAFE_LEGACY_RENEGOTIATION_DISABLED` を返す場合、
 
 復号式は `標高(m) = R × 256 + G + B / 256 − 32768`。A=0 は欠測。Terrarium の量子化幅は 1/256 m。これは測量精度を意味しない。国土地理院の湖水深タイルはすでに平滑化されている。
 
+## 湖沼の範囲
+
+```powershell
+python build_bounds.py
+python prepare.py
+```
+
+`build_bounds.py` は公開版の PMTiles をメモリに読み、`docs/lakes.csv` の確認点から有効画素を隣接 8 方向にたどって、67 湖沼の外縁を `docs/lake-bounds.csv` に保存する。手元のアーカイブを使う場合は `--archive web/japan-lakebed-tiles.pmtiles` を指定する。続けて `prepare.py` を実行すると `web/lakes.js` に反映される。アーカイブか確認点を更新したときに実行し、両方の差分をコミットする。
+
+水面がつながっている湖沼は、最も狭い箇所の区切り線（`CUTS`）で分ける。対象はクッチャロ湖の大沼と小沼、北海道の大沼と小沼、水月湖と菅湖、水月湖と三方湖。確認点が欠測の場合や、別の湖沼の確認点に到達した場合は中断する。確認点とつながらない孤立水域は範囲に含まない。例外は北潟湖の橋より下流側と、精進湖の南にある同じ基準水面の水域で、`PARTS` に起点を加えて範囲に含める。実行結果に表示する画素面積は公表値との照合用。
+
 ## 生成した PMTiles の検査
 
 ```powershell

@@ -72,6 +72,32 @@ export async function toPng(bytes) {
 }
 
 export const LAKE_ZOOM=13, MAX_DEM_ZOOM=16;
+// Below Z13 the static lakebed is reduced in the browser for the overview.
+export const MIN_ZOOM=9;
+
+// Average one Z13 tile into its cell of an overview tile. Only valid pixels
+// count, and a cell needs at least half its area so shorelines do not grow.
+export function shrink(out, {lake,depths}, delta, dx, dy) {
+  const step=2**delta, size=512/step;
+  for (let j=0;j<size;j++) for (let i=0;i<size;i++) {
+    let sum=0, water=0, n=0;
+    for (let y=j*step;y<(j+1)*step;y++) for (let x=i*step;x<(i+1)*step;x++) {
+      const p=y*512+x;
+      if (lake[4*p+3]!==255) continue;
+      sum+=lake[4*p]*65536+lake[4*p+1]*256+lake[4*p+2];
+      water+=depths[p];
+      n++;
+    }
+    if (2*n<step*step) continue;
+    const q=(dy*size+j)*512+dx*size+i, v=Math.round(sum/n);
+    out.lake[4*q]=v>>>16;
+    out.lake[4*q+1]=(v>>>8)&255;
+    out.lake[4*q+2]=v&255;
+    out.lake[4*q+3]=255;
+    out.depths[q]=Math.round(water/n);
+  }
+}
+
 
 // Select the child's footprint in the original parent tile. Copy complete
 // numeric pixels (RGBA or signed centimetres), never interpolate RGB channels.
@@ -143,9 +169,61 @@ function sharedTiles(limit) {
   };
 }
 
+// Run at most limit jobs at once and skip the ones abandoned while waiting.
+function limiter(limit) {
+  const waiting=[];
+  let active=0;
+  return async (signal, run) => {
+    if (active<limit) active++;
+    else await new Promise(resolve=>waiting.push(resolve));
+    try {
+      signal.throwIfAborted();
+      return await run();
+    } finally {
+      const next=waiting.shift();
+      if (next) next(); else active--;
+    }
+  };
+}
+
 export function createProtocol({read = readImage, encode = toPng, base = BASE,
-    gsi = GSI, readArchive, onLake = () => {}, onError = () => {}} = {}) {
+    gsi = GSI, index = levels, readArchive, onLake = () => {}, onError = () => {}} = {}) {
   const ground=sharedTiles(32), overlays=sharedTiles(32);
+  // Neighbouring zoom levels read the same Z13 tiles, often at the same time.
+  const details=sharedTiles(16), queue=limiter(8);
+  const archived=Object.keys(index).map(key=>key.split('/').slice(1).map(Number));
+  async function archiveTile(x,y,signal) {
+    const key=[LAKE_ZOOM,x,y].join('/');
+    const lake=await readArchive(LAKE_ZOOM,x,y,signal);
+    return {lake,depths:depthsFromBed(lake,index[key])};
+  }
+  // The index names every archived tile, so empty children are never requested.
+  async function overview(z,x,y,signal) {
+    const delta=LAKE_ZOOM-z;
+    const children=archived.filter(([i,j])=>i>>delta===x && j>>delta===y);
+    if (!children.length) return null;
+    const out={lake:new Uint8ClampedArray(512*512*4),depths:new Int32Array(512*512)};
+    const errors=[];
+    await Promise.all(children.map(async([i,j])=>{
+      const key=[LAKE_ZOOM,i,j].join('/');
+      try {
+        const tile=await details(key,signal,s=>queue(s,()=>archiveTile(i,j,s)));
+        if (!tile.lake) throw Error('湖底タイルがありません '+key);
+        shrink(out,tile,delta,i-(x<<delta),j-(y<<delta));
+      } catch(error) {
+        signal.throwIfAborted();
+        errors.push(error);
+      }
+    }));
+    // A failed child read can be shared by several zooms. Keep the partial
+    // pixels on this overview's own error so other grids cannot overwrite them.
+    if (errors.length) {
+      const error=new AggregateError(errors,'湖底タイルの一部を取得できません '+[z,x,y].join('/'));
+      error.partial=out;
+      throw error;
+    }
+    return out;
+  }
   async function terrain(z,x,y,signal) {
     const key=[z,x,y].join('/');
     const data=await ground(key,signal,s=>read(base+'/'+key+'.webp',512,s));
@@ -155,15 +233,12 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const parent=await terrain(z-1,x>>1,y>>1,signal);
     return {land:childPixels(parent.land,1,x,y),level:parent.level};
   }
-  function water(mode,px,py,signal) {
-    const parentKey=[LAKE_ZOOM,px,py].join('/');
-    return overlays(mode+'/'+parentKey,signal,async s=>{
-      if (mode==='static') {
-        const lake=await readArchive(LAKE_ZOOM,px,py,s);
-        return {lake, depths:depthsFromBed(lake,levels[parentKey])};
-      }
+  function water(mode,z,x,y,signal) {
+    return overlays([mode,z,x,y].join('/'),signal,async s=>{
+      if (z<LAKE_ZOOM) return overview(z,x,y,s);
+      if (mode==='static') return archiveTile(x,y,s);
       const depths=new Int32Array(512*512);
-      const lake=await convert(px,py,s,read,gsi,depths);
+      const lake=await convert(x,y,s,read,gsi,depths);
       return {lake,depths};
     });
   }
@@ -185,18 +260,19 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const landPromise=terrain(+z,+x,+y,signal);
     const delta=Math.max(0,+z-LAKE_ZOOM);
     const px=x>>delta, py=y>>delta;
-    const lakePromise=mode==='base' || +z<LAKE_ZOOM ? null :
-      water(mode,px,py,signal).catch(error=>{
+    const lakeLevel=Math.min(+z,LAKE_ZOOM);
+    const lakePromise=mode==='base' || mode==='live' && +z<LAKE_ZOOM ? null :
+      water(mode,lakeLevel,px,py,signal).catch(error=>{
         signal.throwIfAborted();
         onError(error);
-        return null;
+        return error.partial || null;
       });
     const [{land,level},overlay]=await Promise.all([landPromise,lakePromise]);
     signal.throwIfAborted();
     const lake=childPixels(overlay?.lake || null,delta,+x,+y);
     const depths=childPixels(overlay?.depths || null,delta,+x,+y);
-    if (+z>=LAKE_ZOOM) onLake(mode,key,lake,land,depths,level);
-    const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,LAKE_ZOOM,relief) : merge(land,lake));
+    onLake(mode,key,lake,land,depths,level);
+    const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,lakeLevel,relief) : merge(land,lake));
     signal.throwIfAborted();
     return {data};
   }
@@ -206,7 +282,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   protocol.profileTile=async (mode,x,y,signal)=>{
     const [{land},overlay]=await Promise.all([
       terrain(LAKE_ZOOM,x,y,signal),
-      mode==='base' ? null : water(mode,x,y,signal)
+      mode==='base' ? null : water(mode,LAKE_ZOOM,x,y,signal)
     ]);
     return {land,...overlay};
   };
@@ -216,26 +292,38 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
 export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院の湖水深・基準水面標高タイルを加工</a> · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>';
 
 export function source(mode = 'live') {
-  return {type:'raster-dem', encoding:'terrarium', tileSize:512, minzoom:LAKE_ZOOM, maxzoom:MAX_DEM_ZOOM,
+  return {type:'raster-dem', encoding:'terrarium', tileSize:512, minzoom:MIN_ZOOM, maxzoom:MAX_DEM_ZOOM,
     tiles:['lakebed://' + mode + '/{z}/{x}/{y}'], attribution};
 }
 
 // MapLibre GL JS 5.24 uses an extra parent level for the terrain mesh.
-// Match the mesh and raster sources at each zoom, keeping Z13 as a floor,
-// including far tiles that would otherwise fall below minzoom at high pitch.
+// Match the mesh and raster sources at each zoom. Far tiles use the level of
+// the map zoom too, so they never fall below minzoom at high pitch.
 export function alignTerrain(map) {
   for (const id of ['dem','tint']) {
     const src=map.getSource(id);
     if (src) {
       src.roundZoom=false;
-      src.calculateTileZoom=zoom=>Math.max(LAKE_ZOOM,zoom);
+      src.calculateTileZoom=zoom=>Math.max(MIN_ZOOM,zoom);
     }
   }
   const mesh=map.terrain?.tileManager;
   if (mesh) {
     mesh.deltaZoom=0;
     mesh.tileSize=mesh.tileManager.tileSize=512;
+    // MapLibre also loads hidden parents of the mesh tiles down to minzoom. Keep
+    // the ones used at Z14 and above, without building overviews for them.
+    mesh.tileManager._addTerrainIdealTiles=ids=>ids.concat(ids.flatMap(id=>
+      id.canonical.z>LAKE_ZOOM ? [id.scaledTo(id.canonical.z-1),id.scaledTo(LAKE_ZOOM)] : []));
   }
+}
+
+// In 5.24 an ease (zoom buttons, compass, terrain switch) leaves the center
+// elevation frozen. Release it, or a jump to another lake keeps a stale height.
+export function jumpCamera(map, view) {
+  map.stop();
+  map._elevationFreeze=false;
+  map.jumpTo(view);
 }
 
 // Keep the GL style and camera intact while swapping the numeric source.
