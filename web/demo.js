@@ -6,6 +6,7 @@ import {sites} from './lakes.js';
 import {decodeImage,createProtocol, height, source, MAX_DEM_ZOOM, alignTerrain, updateSources} from './lake.js';
 import {scales,bands,elevationGradient} from './colors.js';
 import {mountPale} from './names.js';
+import {mountProfile} from './profile-view.js';
 const el = id => document.getElementById(id);
 function linearTicks(id,[min,max]) {
   const ticks=el(id).nextElementSibling;
@@ -175,6 +176,7 @@ let resetPale;
 mountPale(map,maplibregl,style).then(reset=>{resetPale=reset}).catch(error=>{
   console.error(error);el('pale-warning').textContent='淡色地図を読み込めませんでした。';
 });
+mountProfile(map,protocol.profileTile,mode);
 map.on('move',inspect);
 // Recolor just once after the camera and DEM settle. Replacing the tint
 // source also fires idle, so do not measure again until the next move.

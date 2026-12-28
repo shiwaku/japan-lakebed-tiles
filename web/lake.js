@@ -155,7 +155,19 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const parent=await terrain(z-1,x>>1,y>>1,signal);
     return {land:childPixels(parent.land,1,x,y),level:parent.level};
   }
-  return async ({url}, {signal}) => {
+  function water(mode,px,py,signal) {
+    const parentKey=[LAKE_ZOOM,px,py].join('/');
+    return overlays(mode+'/'+parentKey,signal,async s=>{
+      if (mode==='static') {
+        const lake=await readArchive(LAKE_ZOOM,px,py,s);
+        return {lake, depths:depthsFromBed(lake,levels[parentKey])};
+      }
+      const depths=new Int32Array(512*512);
+      const lake=await convert(px,py,s,read,gsi,depths);
+      return {lake,depths};
+    });
+  }
+  async function protocol({url}, {signal}) {
     const [address,query]=url.split('?');
     const match = /^lakebed:\/\/(?:(depth|elevation)\/)?(live|static|base)\/(\d+)\/(\d+)\/(\d+)$/.exec(address);
     if (!match) throw Error('不正なタイル URL');
@@ -173,17 +185,8 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const landPromise=terrain(+z,+x,+y,signal);
     const delta=Math.max(0,+z-LAKE_ZOOM);
     const px=x>>delta, py=y>>delta;
-    const parentKey=[LAKE_ZOOM,px,py].join('/');
     const lakePromise=mode==='base' || +z<LAKE_ZOOM ? null :
-      overlays(mode+'/'+parentKey,signal,async s=>{
-        if (mode==='static') {
-          const lake=await readArchive(LAKE_ZOOM,px,py,s);
-          return {lake, depths:depthsFromBed(lake,levels[parentKey])};
-        }
-        const depths=new Int32Array(512*512);
-        const lake=await convert(px,py,s,read,gsi,depths);
-        return {lake,depths};
-      }).catch(error=>{
+      water(mode,px,py,signal).catch(error=>{
         signal.throwIfAborted();
         onError(error);
         return null;
@@ -196,7 +199,18 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,LAKE_ZOOM,relief) : merge(land,lake));
     signal.throwIfAborted();
     return {data};
+  }
+
+  // Profiles use the same native pixels and cache as the map. A failed
+  // lake request must not silently turn into a land-only measurement.
+  protocol.profileTile=async (mode,x,y,signal)=>{
+    const [{land},overlay]=await Promise.all([
+      terrain(LAKE_ZOOM,x,y,signal),
+      mode==='base' ? null : water(mode,x,y,signal)
+    ]);
+    return {land,...overlay};
   };
+  return protocol;
 }
 
 export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院の湖水深・基準水面標高タイルを加工</a> · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>';

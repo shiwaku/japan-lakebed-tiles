@@ -53,6 +53,54 @@ summary{cursor:pointer;font-weight:650}#metric{font-size:12px;padding:2px 6px;wi
 #connection{margin:4px 0;color:#92340b}
 #connection button{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:#08665d;color:#fff;font:inherit}
 #connection:not([hidden]) ~ p{display:none}
+#profile-start,#profile button{font:inherit;font-weight:600;cursor:pointer;min-height:44px;
+  padding:0 12px;border:1px solid #b7d1d2;border-radius:9px;color:#08665d;background:#fff}
+body > #profile-start{display:none}
+#profile-start{font:600 14px/1.6 system-ui,sans-serif;box-shadow:0 2px 10px #102f3930;
+  background:#08665d;color:#fff;border-color:#fff;display:flex;gap:6px;align-items:center}
+#profile-start:disabled,#profile button:disabled{opacity:.55;cursor:default}
+#profile-start svg{width:21px;height:20px}
+.profiling{--dock:clamp(220px,34dvh,320px)}
+.profiling #map,.profiling #pale{bottom:var(--dock)}
+.profiling .panel,.profiling #target,.profiling #profile-start{display:none}
+#profile{position:fixed;z-index:3;inset:auto 0 0;height:var(--dock);background:#fff;
+  box-shadow:0 -4px 18px #102f3924;padding:6px 12px max(8px,env(safe-area-inset-bottom))}
+#profile-inner{display:flex;flex-direction:column;height:100%;max-width:1040px;margin:auto}
+#profile header{display:flex;align-items:center;gap:6px}
+#profile h2{font-size:16px;margin:0 auto 0 0;white-space:nowrap}
+#profile button{min-width:44px;padding:0 10px}
+#profile #profile-close{font-size:22px}
+#profile-help{margin:auto;text-align:center;font-size:16px;font-weight:600;padding:0 10px;color:#123944}
+#profile-help::before{content:'A  ┄┄┄  B';display:block;color:#08665d;font-size:18px;margin-bottom:6px}
+#profile-data:not([hidden]){display:flex;min-height:0;flex:1;flex-direction:column}
+#profile-summary,#profile-reading{text-align:center;font-size:13px;line-height:1.6;margin:0;
+  color:#38565e;font-variant-numeric:tabular-nums}
+#profile-reading{color:#103943;font-weight:650}
+#profile-graph{position:relative;min-height:0;flex:1}
+#profile-canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#profile-guide{position:absolute;pointer-events:none;width:2px;background:#cb4220;transform:translateX(-1px)}
+.profile-point{display:grid;place-items:center;border:2px solid white;color:white;background:#b73e21;
+  box-shadow:0 1px 4px #102f3990;border-radius:50%;font:bold 14px system-ui;width:26px;height:26px;pointer-events:none}
+.profile-point.cursor,.profile-point.current{background:#123944}
+.profile-point.cursor{width:16px;height:16px}
+@media(max-width:620px){
+  #profile-start{flex-direction:column;padding:5px 4px;gap:0;font-size:12px;width:46px}
+  #profile{padding-inline:8px}
+  #profile header{gap:4px}
+  #profile h2{font-size:14px}
+  #profile button{padding:0 7px;font-size:13px}
+  #profile-summary,#profile-reading{font-size:12px}
+}
+@media(max-height:500px){
+  .profiling{--dock:max(142px,43dvh)}
+  #profile{padding:3px 8px max(3px,env(safe-area-inset-bottom))}
+  #profile-inner{display:grid;grid-template-columns:132px 1fr;gap:8px}
+  #profile header{align-content:center;justify-content:center;flex-wrap:wrap;gap:3px}
+  #profile h2{width:100%;text-align:center;font-size:13px}
+  #profile button{width:62px;font-size:12px;padding:0}
+  #profile-help::before{display:none}
+  #profile-summary,#profile-reading{font-size:11px}
+}
 </style>
 <style media="(max-width: 620px), (max-height: 540px) and (max-width: 1024px)">
 :root{
@@ -63,6 +111,8 @@ summary{cursor:pointer;font-weight:650}#metric{font-size:12px;padding:2px 6px;wi
 }
 #map .maplibregl-control-container{inset:var(--top) var(--right) var(--bottom) var(--left)}
 #map .maplibregl-ctrl-group button{width:44px;height:44px}
+.profiling #map .maplibregl-control-container{bottom:0}
+#profile{padding-inline:max(8px,var(--left)) max(8px,var(--right))}
 #map .maplibregl-ctrl-bottom-right{max-width:calc(100% - 116px)}
 #map .maplibregl-ctrl-attrib{font-size:10px;line-height:1.4;overflow-wrap:anywhere}
 .panel,#settings{
@@ -185,6 +235,31 @@ summary{line-height:44px;font-size:14px}
 </div>
 </div>
 </aside>
+<button id="profile-start" class="maplibregl-ctrl" disabled aria-controls="profile">
+  <svg viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path d="M2 3v15h20M5 6l5 7h5l6-10M8 7h9"/>
+  </svg>断面図
+</button>
+<section id="profile" aria-labelledby="profile-title" hidden>
+  <div id="profile-inner">
+    <header>
+      <h2 id="profile-title">地形断面図</h2>
+      <button id="profile-png" title="断面図をPNGで保存" disabled>PNG</button>
+      <button id="profile-csv" title="測線のデータをCSVで保存" disabled>CSV</button>
+      <button id="profile-reset">再指定</button>
+      <button id="profile-close" aria-label="断面図を閉じる">×</button>
+    </header>
+    <p id="profile-help" role="status"></p>
+    <div id="profile-data" hidden>
+      <p id="profile-summary"></p>
+      <div id="profile-graph">
+        <canvas id="profile-canvas" role="slider" tabindex="0" aria-label="断面図上の位置" aria-valuemin="0"></canvas>
+        <span id="profile-guide"></span>
+      </div>
+      <p id="profile-reading"></p>
+    </div>
+  </div>
+</section>
 <script src="pwa.js"></script>
 <script src="vendor/maplibre-gl.js"></script>
 <script type="module" src="demo.js"></script>
