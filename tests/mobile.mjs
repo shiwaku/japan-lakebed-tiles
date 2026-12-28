@@ -47,20 +47,54 @@ try {
     ? route.fulfill({contentType:'image/png', body:Buffer.from(terrain, 'base64'),
         headers:{'Access-Control-Allow-Origin':'*'}})
     : route.abort());
+  // Capture both MapLibre instances in the test page only.
+  await page.addInitScript(() => {
+    document.addEventListener('load', event => {
+      if (!event.target.src?.endsWith('/vendor/maplibre-gl.js')) return;
+      window.maps = {};
+      maplibregl.Map = class extends maplibregl.Map {
+        constructor(options) {
+          super(options);
+          window.maps[options.container] = this;
+        }
+      };
+    }, true);
+  });
   await page.goto(root + hash);
   await page.waitForSelector('#map .maplibregl-ctrl-group');
   assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).scope), root);
   assert.equal(await page.locator('#lake option').count(), 67);
   await page.waitForSelector('#profile-start:enabled');
+  assert.deepEqual(await page.locator('.panel select, .panel input').evaluateAll(
+    controls => controls.map(c => c.id)), ['lake','relief','terrain','names']);
+  assert.equal(await page.locator('#lake-ramp + .ticks span').last().textContent(), '423.4');
+  await page.waitForFunction(() => window.maps?.pale?.getSource('dem'));
+  // Compare the last painted position, not just the camera scheduled for the next frame.
+  const offsets = await page.evaluate(() => {
+    const {map,pale} = window.maps;
+    const anchor = map.getCenter();
+    let painted;
+    const record = () => { painted = pale.project(anchor); };
+    pale.on('render',record);
+    pale.redraw();
+    const errors = [];
+    for (const delta of [0.002,-0.001,0]) {
+      map.jumpTo({center:[anchor.lng+delta,anchor.lat]}).redraw();
+      errors.push(map.project(anchor).dist(painted));
+    }
+    pale.off('render',record);
+    return errors;
+  });
+  assert.ok(offsets.every(px => px < 0.01), 'Pale map offset in pixels: ' + offsets);
   for (const [width,height] of [[390,844],[844,390],[320,568],[568,320]]) {
     await page.setViewportSize({width,height});
     const toggle = page.locator('#toggle');
-    assert.equal(await page.locator('#mode').isVisible(), false);
+    assert.equal(await page.locator('#relief').isVisible(), false);
     for (const id of ['lake','depth','height','baseHeight']) {
       assert.ok(await page.locator('#'+id).isVisible(), id);
     }
     await toggle.tap();
-    await page.waitForSelector('#mode');
+    await page.waitForSelector('#relief');
     const layout = await page.evaluate(() => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       const panel = rect('.panel'), settings = rect('#settings');
@@ -86,10 +120,13 @@ try {
     assert.ok(await page.evaluate(() => document.querySelector('#map').getBoundingClientRect().bottom
       <= document.querySelector('#profile').getBoundingClientRect().top + 1));
     await page.locator('#profile-close').tap();
-    assert.ok(await page.locator('#mode').isVisible());
+    assert.ok(await page.locator('#relief').isVisible());
     await page.locator('#key summary').tap();
-    await page.locator('#shade').fill('45');
-    assert.equal(await page.locator('#shadeValue').textContent(), '45%');
+    await page.locator('#relief').selectOption('weak');
+    await page.locator('#names').uncheck();
+    assert.equal(await page.locator('#pale').isVisible(), false);
+    await page.locator('#names').check();
+    assert.ok(await page.locator('#pale').isVisible());
     await toggle.tap();
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(new URL(page.url()).hash, hash);
@@ -107,27 +144,13 @@ try {
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
   assert.equal(await expanded(), 'false');
 
-  // Live conversion starts at Z13. A shared overview switches to the archive
-  // and says so, instead of changing the shared view and its URL.
+  // A shared overview must retain the requested center and zoom.
   const wide = '#10.479/37.5055563/140.0703347/-15/44';
-  const note = page.locator('#zoom-note');
-  await page.locator('#toggle').tap();
-  await page.locator('#mode').selectOption('live');
-  assert.match(await note.textContent(), /ズーム 13 以上/);
-  await open(hash);
-  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('田沢湖'));
-  assert.equal(await page.locator('#mode').inputValue(), 'live');
-  assert.equal(await expanded(), 'true');
   await open(wide);
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('猪苗代湖'));
-  assert.equal(await page.locator('#mode').inputValue(), 'static');
   assert.equal(new URL(page.url()).hash, wide);
-  assert.ok(await note.isVisible());
-  assert.match(await note.textContent(), /切り替えました/);
-  await page.locator('#lake').selectOption({label:'田沢湖（秋田）'});
-  assert.equal(await note.isVisible(), false);
   await open(hash);
-  await page.waitForFunction(value => location.hash === value, hash);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('田沢湖'));
 
   // The whole lake fits beside the panel here, although the area below is larger.
   for (const [width,height] of [[736,414],[768,432]]) {
@@ -136,44 +159,22 @@ try {
     await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
     assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) > 9);
     assert.doesNotMatch(await page.locator('#warning').textContent(), /画面が小さい/);
-    // The fitted center is on land. Switching to live must keep the lake in view.
-    await page.locator('#toggle').tap();
-    await page.locator('#mode').selectOption('live');
-    assert.equal(new URL(page.url()).hash, '#13/36.046913/140.373731/-15/44');
-    await page.locator('#mode').selectOption('static');
-    await page.locator('#toggle').tap();
     await open(hash);
     await page.waitForFunction(value => location.hash === value, hash);
   }
 
-  // A user who has panned away from the selected lake keeps the current center.
-  const away = '#11/39.720359/140.66195/-15/44&lake=' + encodeURIComponent('茨城/霞ヶ浦');
-  await open(away);
-  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
-  await page.locator('#toggle').tap();
-  await page.locator('#mode').selectOption('live');
-  assert.equal(new URL(page.url()).hash, away.replace('#11/', '#13/'));
-  await page.locator('#mode').selectOption('static');
-  await page.locator('#toggle').tap();
-
-  // A lake too large for live conversion opens on its checkpoint, not on the
-  // middle of its bounds, which can leave every part of the lake off screen.
+  // Selecting a different lake in 2D preserves the viewing angle and fits its bounds.
   await page.setViewportSize({width:844,height:390});
   const turned = '#13/39.720359/140.66195/-135/44&terrain=0';
   await open(turned);
-  await page.waitForFunction(value => location.hash === value, turned);
-  await page.locator('#toggle').tap();
-  await page.locator('#mode').selectOption('live');
-  assert.equal(new URL(page.url()).hash, turned);
+  await page.waitForFunction(() => !document.querySelector('#terrain').checked);
   await page.locator('#lake').selectOption({label:'北浦（茨城）'});
-  assert.equal(new URL(page.url()).hash, '#13/36.009985/140.579982/-135/44&terrain=0');
-  await page.locator('#toggle').tap();
-  await page.locator('#mode').selectOption('static');
-  await page.locator('#toggle').tap();
+  assert.match(new URL(page.url()).hash, /\/-135\/44&terrain=0/);
+  assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) < 13);
   await open(hash);
-  await page.waitForFunction(value => location.hash === value, hash);
+  await page.waitForFunction(() => document.querySelector('#terrain').checked);
   await page.setViewportSize({width:1280,height:800});
-  assert.ok(await page.locator('#mode').isVisible());
+  assert.ok(await page.locator('#relief').isVisible());
   assert.equal(await page.locator('#toggle').isVisible(), false);
 
   await context.setOffline(true);

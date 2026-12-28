@@ -19,7 +19,7 @@ function marker(map,point,label) {
   return new maplibregl.Marker({element}).setLngLat(point).addTo(map);
 }
 
-export function mountProfile(map,readTile,mode) {
+export function mountProfile(map,readTile) {
   const dock=document.getElementById('profile');
   const canvas=el('canvas'), start=el('start'), help=el('help');
   const points=[], markers=[];
@@ -70,7 +70,7 @@ export function mountProfile(map,readTile,mode) {
   };
   el('reset').onclick=reset;
   el('close').onclick=close;
-  for(const id of ['lake','mode']) document.getElementById(id).addEventListener('change',close);
+  document.getElementById('lake').addEventListener('change',close);
   window.addEventListener('hashchange',close);
   window.addEventListener('keydown',e=>{if(e.key==='Escape') close()});
 
@@ -113,9 +113,9 @@ export function mountProfile(map,readTile,mode) {
     map.getSource('transect').setData({type:'LineString',coordinates:[...points]});
     help.textContent='断面を計算しています…';
     request=new AbortController();
-    const {signal}=request, source=mode();
+    const {signal}=request;
     try {
-      const result=await sampleLine(points[0],points[1],(x,y,s)=>readTile(source,x,y,s),signal);
+      const result=await sampleLine(points[0],points[1],readTile,signal);
       if(signal.aborted) return;
       stats=summarize(result);
       if(!stats) {
