@@ -95,17 +95,19 @@ export function fitLake({bounds,width,height,padding,bearing,pitch,maxDepth,minZ
   return {center,zoom,fits:inside};
 }
 
-// Screen edges taken by the zoom buttons (top right) and by the attribution
-// and scale (bottom), in pixels.
-const BUTTONS={width:50,height:110}, FOOTER=40;
+// Height kept for the attribution, which is still empty on the first fit.
+const FOOTER=40;
 
-// Use the larger free area: right of the panel, or below the panel and buttons.
-export function viewPadding(panel, width, height, margin=12) {
+// Use the larger free area: between the panel and the button column, or below
+// both of them. Boxes are measured on screen, so touch sizes are respected.
+export function viewPadding({panel,buttons,footer}={}, width, height, margin=12) {
   const {left,top,right,bottom}=panel ?? {};
   requireThat(finite(left,top,right,bottom) && left<=right && top<=bottom,'panel must be a rectangle');
+  requireThat(finite(buttons?.left,buttons?.bottom,footer?.top),'buttons and footer must be measured');
   requireThat(finite(width,height,margin) && width>0 && height>0 && margin>=0,'map size must be positive');
-  const beside={top:margin,right:BUTTONS.width+margin,bottom:FOOTER+margin,left:Math.max(0,right)+margin};
-  const below={top:Math.max(bottom,BUTTONS.height)+margin,right:margin,bottom:FOOTER+margin,left:margin};
+  const base=Math.max(FOOTER,height-footer.top)+margin;
+  const beside={top:margin,right:Math.max(0,width-buttons.left)+margin,bottom:base,left:Math.max(0,right)+margin};
+  const below={top:Math.max(bottom,buttons.bottom)+margin,right:margin,bottom:base,left:margin};
   const area=p=>Math.max(0,width-p.left-p.right)*Math.max(0,height-p.top-p.bottom);
   requireThat(area(beside)>0 || area(below)>0,'the panel leaves no space for the lake');
   return area(beside)>=area(below) ? beside : below;

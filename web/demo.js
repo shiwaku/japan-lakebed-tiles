@@ -7,6 +7,7 @@ import {sites} from './lakes.js';
 import {decodeImage,createProtocol, height, source, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM, alignTerrain, jumpCamera, updateSources} from './lake.js';
 import {scales,bands,elevationGradient} from './colors.js';
 import {mountPale} from './names.js';
+import {mountProfile} from './profile-view.js';
 const el = id => document.getElementById(id);
 function linearTicks(id,[min,max]) {
   const ticks=el(id).nextElementSibling;
@@ -165,7 +166,9 @@ function fitView({bearing,pitch}) {
   const small=()=>{el('warning').textContent='画面が小さいため、湖全体を表示できません。'};
   let padding;
   try {
-    padding=viewPadding(document.querySelector('.panel').getBoundingClientRect(),width,height);
+    const box=selector=>document.querySelector(selector).getBoundingClientRect();
+    padding=viewPadding({panel:box('.panel'),buttons:box('#map .maplibregl-ctrl-top-right'),
+      footer:box('#map .maplibregl-ctrl-scale')},width,height);
   } catch(error) {
     if (!(error instanceof RangeError)) throw error;
     console.error(error);
@@ -178,21 +181,36 @@ function fitView({bearing,pitch}) {
   return {bearing,pitch,center,zoom};
 }
 const defaultAngle={bearing:-15,pitch:44};
-if (matchMedia('(max-width:620px), (max-height:620px)').matches) el('key').open=false;
 
 const map=new maplibregl.Map({container:'map',style:style(),minZoom:minZoom(),maxZoom:17,maxPitch:60,
   renderWorldCopies:false,maxBounds:[[122,20],[154,46]],attributionControl:false,
-  ...(initial?.camera || fitView(defaultAngle))});
+  center:site().center,zoom:LAKE_ZOOM,...defaultAngle,...initial?.camera});
 map.addControl(new maplibregl.AttributionControl({compact:false}));
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
 const noteZoom=()=>{el('zoom-note').hidden=mode()!=='live'};
 noteZoom();
+const toggle=el('toggle');
+function showSettings(open) {
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.closest('.panel').classList.toggle('expanded',open);
+}
+toggle.onclick=()=>showSettings(toggle.getAttribute('aria-expanded')!=='true');
+el('settings').addEventListener('keydown',event=>{
+  if(event.key==='Escape' && toggle.getAttribute('aria-expanded')==='true') {
+    showSettings(false);
+    toggle.focus();
+  }
+});
+if (toggle.offsetWidth || matchMedia('(max-height:620px)').matches) el('key').open=false;
 map.on('style.load',()=>alignTerrain(map));
 let resetPale;
 mountPale(map,maplibregl,style).then(reset=>{resetPale=reset}).catch(error=>{
   console.error(error);el('pale-warning').textContent='淡色地図を読み込めませんでした。';
 });
+mountProfile(map,protocol.profileTile,mode);
+// Fit after every control is in place, because the free area depends on them.
+if (!initial?.camera) jumpCamera(map,fitView(defaultAngle));
 map.on('move',inspect);
 // Recolor just once after the camera and DEM settle. Replacing the tint
 // source also fires idle, so do not measure again until the next move.
@@ -262,8 +280,10 @@ el('mode').onchange=el('terrain').onchange=e=>{
   if(e.target.id==='terrain')map.easeTo({pitch:el('terrain').checked?44:0,duration:400});
   inspect();
 };
-window.addEventListener('hashchange',()=>{
-  const view=parseView(location.hash);
+window.addEventListener('hashchange',event=>{
+  // Closing an open profile resizes the map and saves the old view over
+  // location.hash before this runs, so read the address that was requested.
+  const view=parseView(new URL(event.newURL).hash);
   if (!view) return;
   el('lake').value=String(sites.indexOf(view.lake));
   el('warning').textContent='';

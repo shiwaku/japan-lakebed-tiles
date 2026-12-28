@@ -10,14 +10,14 @@ const lakes={
   shoji:{bounds:[138.6035,35.4839,138.6179,35.4937],maxDepth:15.2}
 };
 const screens={
-  desktop:{width:1440,height:900,panel:{left:18,top:18,right:372,bottom:567}},
-  portrait:{width:390,height:844,panel:{left:8,top:8,right:330,bottom:388}},
-  landscape:{width:844,height:390,panel:{left:18,top:18,right:372,bottom:338}}
+  desktop:{width:1440,height:900,panel:{left:18,top:18,right:372,bottom:567},buttons:{left:1330,bottom:151},footer:{top:868}},
+  portrait:{width:390,height:844,panel:{left:8,top:8,right:328,bottom:140},buttons:{left:334,bottom:206},footer:{top:812}},
+  landscape:{width:844,height:390,panel:{left:8,top:8,right:362,bottom:140},buttons:{left:750,bottom:196},footer:{top:358}}
 };
 const none={top:0,right:0,bottom:0,left:0};
 const request=(lake,screen,more={})=>{
-  const {width,height,panel}=screens[screen];
-  return {...lakes[lake],width,height,padding:viewPadding(panel,width,height),bearing:-15,pitch:44,...more};
+  const {width,height,...boxes}=screens[screen];
+  return {...lakes[lake],width,height,padding:viewPadding(boxes,width,height),bearing:-15,pitch:44,...more};
 };
 
 // Independent check: a pinhole camera placed in local metres, looking along a
@@ -71,8 +71,8 @@ test('every lake is centred and as large as fits on every screen',()=>{
 
 test('all 67 published lakes fit beside or below the panel on every screen',()=>{
   assert.equal(sites.length,67);
-  for (const {name,bounds,maxDepth} of sites) for (const [screen,{width,height,panel}] of Object.entries(screens)) {
-    const input={bounds,maxDepth,width,height,padding:viewPadding(panel,width,height),bearing:-15,pitch:44};
+  for (const {name,bounds,maxDepth} of sites) for (const [screen,{width,height,...boxes}] of Object.entries(screens)) {
+    const input={bounds,maxDepth,width,height,padding:viewPadding(boxes,width,height),bearing:-15,pitch:44};
     const {zoom}=fitLake(input);
     assert.ok(zoom>9,name+' '+screen);
     check(input,zoom===15 ? 'max' : undefined);
@@ -130,25 +130,26 @@ test('fitLake rejects a broken contract',()=>{
 });
 
 test('viewPadding uses the space beside the panel, or below it on a phone',()=>{
-  for (const [name,{width,height,panel}] of Object.entries(screens)) {
-    const p=viewPadding(panel,width,height);
+  for (const [name,{width,height,...boxes}] of Object.entries(screens)) {
+    const p=viewPadding(boxes,width,height), {panel,buttons}=boxes;
     if (name==='portrait') {
-      assert.ok(p.top>panel.bottom && p.left<panel.right && p.right<50,name);
+      assert.deepEqual(p,{top:buttons.bottom+12,right:12,bottom:52,left:12});
     } else {
-      assert.ok(p.left>panel.right && p.top<panel.bottom && p.right>50,name);
+      assert.deepEqual(p,{top:12,right:width-buttons.left+12,bottom:52,left:panel.right+12});
     }
-    assert.ok(p.bottom>40);
-    assert.ok(width-p.left-p.right>0 && height-p.top-p.bottom>0);
   }
-  const low={left:8,top:8,right:330,bottom:60};
-  assert.ok(viewPadding(low,390,844).top>110);
-  const {panel,width,height}=screens.desktop;
-  assert.equal(viewPadding(panel,width,height,30).left-viewPadding(panel,width,height,10).left,20);
+  const {width,height,...boxes}=screens.portrait;
+  assert.equal(viewPadding({...boxes,panel:{...boxes.panel,bottom:300}},width,height).top,312);
+  // The attribution is still empty on the first fit, so keep room for it.
+  assert.equal(viewPadding({...boxes,footer:{top:height}},width,height).bottom,52);
+  assert.equal(viewPadding({...boxes,footer:{top:780}},width,height).bottom,76);
+  assert.equal(viewPadding(boxes,width,height,30).left,30);
 });
 
 test('viewPadding rejects unusable sizes',()=>{
-  const {panel}=screens.portrait;
-  for (const args of [[panel,340,420],[panel,NaN,844],[panel,390,0],[{...panel,right:NaN},390,844],
-    [{...panel,right:0},390,844],[undefined,390,844],[panel,390,844,-1]])
+  const {width,height,...boxes}=screens.portrait;
+  for (const args of [[boxes,340,250],[boxes,NaN,height],[boxes,width,0],[boxes,width,height,-1],
+    [undefined,width,height],[{...boxes,buttons:undefined},width,height],[{...boxes,footer:{top:NaN}},width,height],
+    [{...boxes,panel:{...boxes.panel,right:NaN}},width,height],[{...boxes,panel:{...boxes.panel,right:0}},width,height]])
     assert.throws(()=>viewPadding(...args),RangeError);
 });
