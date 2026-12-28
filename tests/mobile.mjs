@@ -136,9 +136,25 @@ try {
     await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
     assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) > 9);
     assert.doesNotMatch(await page.locator('#warning').textContent(), /画面が小さい/);
+    // The fitted center is on land. Switching to live must keep the lake in view.
+    await page.locator('#toggle').tap();
+    await page.locator('#mode').selectOption('live');
+    assert.equal(new URL(page.url()).hash, '#13/36.046913/140.373731/-15/44');
+    await page.locator('#mode').selectOption('static');
+    await page.locator('#toggle').tap();
     await open(hash);
     await page.waitForFunction(value => location.hash === value, hash);
   }
+
+  // A user who has panned away from the selected lake keeps the current center.
+  const away = '#11/39.720359/140.66195/-15/44&lake=' + encodeURIComponent('茨城/霞ヶ浦');
+  await open(away);
+  await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
+  await page.locator('#toggle').tap();
+  await page.locator('#mode').selectOption('live');
+  assert.equal(new URL(page.url()).hash, away.replace('#11/', '#13/'));
+  await page.locator('#mode').selectOption('static');
+  await page.locator('#toggle').tap();
 
   // A lake too large for live conversion opens on its checkpoint, not on the
   // middle of its bounds, which can leave every part of the lake off screen.
@@ -148,6 +164,7 @@ try {
   await page.waitForFunction(value => location.hash === value, turned);
   await page.locator('#toggle').tap();
   await page.locator('#mode').selectOption('live');
+  assert.equal(new URL(page.url()).hash, turned);
   await page.locator('#lake').selectOption({label:'北浦（茨城）'});
   assert.equal(new URL(page.url()).hash, '#13/36.009985/140.579982/-135/44&terrain=0');
   await page.locator('#toggle').tap();

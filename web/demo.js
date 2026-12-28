@@ -274,6 +274,11 @@ el('opacity').oninput=()=>{
 };
 function applySource(changed) {
   if(changed==='mode') {
+    // Zooming in on the panel-offset center can put the entire lake off screen.
+    // Keep the user's center if they have already moved away from this lake.
+    if (mode()==='live' && map.getZoom()<LAKE_ZOOM && map.getBounds().contains(site().center)) {
+      jumpCamera(map,{center:site().center,zoom:LAKE_ZOOM});
+    }
     // Raise the limit before requesting tiles from the new source.
     map.setMinZoom(minZoom());
     noteZoom();
