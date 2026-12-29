@@ -110,6 +110,14 @@ try {
     const toggleCredits = () => keyboard ? creditButton.press('Enter') : creditButton.tap();
     if (!await creditText.isVisible()) await toggleCredits();
     await creditText.waitFor({state:'visible'});
+    // The text can be visible before ResizeObserver has moved the portrait
+    // sheet. Require the entire sheet to clear the expanded control.
+    await page.waitForFunction(() => {
+      const sheet = document.querySelector('#settings');
+      const footer = document.querySelector('#map .maplibregl-ctrl-bottom-right');
+      return getComputedStyle(sheet).position !== 'fixed' ||
+        sheet.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top;
+    });
     const expected = [['MapLibre','https://maplibre.org/']];
     if (ground==='オン') expected.push(['© Mapterhorn','https://mapterhorn.com/attribution/']);
     if (lakebed==='オン') expected.push(
@@ -145,7 +153,15 @@ try {
         button: clickable(document.querySelector('#sources-open'))
       };
     });
-    assert.ok(Object.values(layout).every(Boolean), JSON.stringify({viewport:page.viewportSize(),layout}));
+    if (!Object.values(layout).every(Boolean)) {
+      const boxes = await page.evaluate(() => ['#map','#settings','.maplibregl-ctrl-attrib',
+        '.maplibregl-ctrl-attrib-button','.maplibregl-ctrl-bottom-right'].map(selector => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return [selector, box.toJSON(), hit?.id || hit?.className];
+      }));
+      assert.fail(JSON.stringify({viewport:page.viewportSize(),layout,boxes}));
+    }
     await toggleCredits();
     await creditText.waitFor({state:'hidden'});
     assert.ok(await creditButton.isVisible());

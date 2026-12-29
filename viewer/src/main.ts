@@ -268,11 +268,17 @@ function keepTargetVisible() {
 // On portrait phones the settings sheet sits above the attribution, whose
 // height depends on wrapping, language and whether the user has collapsed it.
 const footer = container.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right')!
-const controls = new ResizeObserver(() => {
-  settings.style.setProperty('--credits-height', footer.offsetHeight + 'px')
-  keepTargetVisible()
-})
-controls.observe(footer)
+function reserveCredits() {
+  const height = footer.offsetHeight + 'px'
+  if (settings.style.getPropertyValue('--credits-height') !== height) {
+    settings.style.setProperty('--credits-height', height)
+  }
+}
+// Reserve the new space as soon as the native details element opens. Keep
+// observing the wrapper as links rewrap or MapLibre collapses it on drag.
+footer.addEventListener('toggle', reserveCredits, true)
+new ResizeObserver(reserveCredits).observe(footer)
+const controls = new ResizeObserver(keepTargetVisible)
 controls.observe(panel)
 controls.observe(settings)
 map.on('resize', keepTargetVisible)
