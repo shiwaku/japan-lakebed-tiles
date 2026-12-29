@@ -31,7 +31,7 @@ def check():
                        check=True, stdout=subprocess.DEVNULL)
         node = """
 import {readFileSync} from 'node:fs';
-import {place} from './web/lake.js';
+import {place} from './viewer/src/lake.js';
 const read = name => readFileSync(process.argv[1]+'/'+name+'/pixels');
 process.stdout.write(place(new Uint8Array(512*512*4),read('lakedepth'),read('lakedepth_standard'),0,0));
 """
@@ -43,7 +43,7 @@ process.stdout.write(place(new Uint8Array(512*512*4),read('lakedepth'),read('lak
             try:
                 url = f"http://127.0.0.1:{server.server_port}/sample.pmtiles"
                 read_js = """
-import {PMTiles} from './web/vendor/pmtiles.js';
+import {PMTiles} from 'pmtiles';
 const archive = new PMTiles(process.argv[1]);
 const meta = await archive.getMetadata();
 if (meta.encoding!=='terrarium' || !meta.lossless) throw Error('metadata');

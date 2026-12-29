@@ -4,7 +4,31 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {chromium} from 'playwright-core';
-import {BASE} from '../web/lake.js';
+import {build} from 'vite';
+import {BASE} from '../viewer/src/lake.js';
+
+// Capture both maps in a test-only entry, leaving production globals untouched.
+await build({
+  logLevel:'error',
+  build:{outDir:'../work/browser-test'},
+  plugins:[{
+    name:'observe-map-positions',
+    transformIndexHtml: {
+      order:'pre',
+      handler: html => html.replace('<head>', `<head>
+        <script type="module">
+          import maplibregl from 'maplibre-gl';
+          window.maps = {};
+          maplibregl.Map = class extends maplibregl.Map {
+            constructor(options) {
+              super(options);
+              window.maps[options.container] = this;
+            }
+          };
+        </script>`),
+    },
+  }],
+});
 
 // Chrome's offline emulation can leave the worker online. Disconnect
 // the test origin too, so navigation must use the worker's fallback.
@@ -13,11 +37,11 @@ const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css',
   '.webmanifest':'application/manifest+json', '.png':'image/png', '.json':'application/json'};
 const server = createServer(async (req,res) => {
   if (disconnected) return res.destroy();
-  const file = req.url.match(/^\/japan-lakebed-tiles\/((?:vendor\/)?[\w.-]*)$/)?.[1];
+  const file = req.url.match(/^\/japan-lakebed-tiles\/((?:assets\/)?[\w.-]*)$/)?.[1];
   if (file === undefined) return res.writeHead(404).end();
   try {
     const name = file || 'index.html';
-    const data = await readFile(new URL('../web/' + name, import.meta.url));
+    const data = await readFile(new URL('../work/browser-test/' + name, import.meta.url));
     res.writeHead(200, {'Content-Type':types[extname(name)], 'Cache-Control':'no-store'}).end(data);
   } catch {
     res.writeHead(404).end();
@@ -47,19 +71,6 @@ try {
     ? route.fulfill({contentType:'image/png', body:Buffer.from(terrain, 'base64'),
         headers:{'Access-Control-Allow-Origin':'*'}})
     : route.abort());
-  // Capture both MapLibre instances in the test page only.
-  await page.addInitScript(() => {
-    document.addEventListener('load', event => {
-      if (!event.target.src?.endsWith('/vendor/maplibre-gl.js')) return;
-      window.maps = {};
-      maplibregl.Map = class extends maplibregl.Map {
-        constructor(options) {
-          super(options);
-          window.maps[options.container] = this;
-        }
-      };
-    }, true);
-  });
   await page.goto(root + hash);
   await page.waitForSelector('#map .maplibregl-ctrl-group');
   assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).scope), root);
@@ -108,7 +119,9 @@ try {
         scale: bar.left >= bounds('#map .maplibregl-ctrl-scale').right,
         visible: bar.right <= innerWidth && bar.bottom <= bounds('#map').bottom,
         navigation: bar.top >= nav.bottom || bar.right <= nav.left,
-        separated: credit.top - control.bottom >= 8,
+        header: control.bottom <= bounds('#map').top && control.left >= bounds('.toolbar h1').right &&
+          control.right + 4 <= bounds('#profile-start').left && bounds('#profile-start').right <= innerWidth,
+        separated: credit.top - control.bottom >= 8 && control.height >= (innerWidth <= 740 ? 44 : 38),
         links: links.length === 2 && links.every(clickable),
         button: clickable(document.querySelector('#sources-open'))
       };
@@ -118,6 +131,9 @@ try {
     else await sourceButton.tap();
     await sources.waitFor();
     assert.equal(await sources.locator('#sources-year').innerText(), year);
+    assert.equal(await sources.locator('a[href*="#lakedepth"]').count(), 2);
+    assert.equal(await sources.locator('a[href*="mapterhorn.com/attribution"]').count(), 1);
+    assert.equal(await sources.locator('a[href*="optimal_bvmap"]').count(), 1);
     assert.equal(await sources.locator('#sources-pale').innerText(), pale);
     assert.ok(await sources.locator('#sources-body').evaluate(body =>
       body.scrollWidth <= body.clientWidth && body.scrollTop === 0));
@@ -145,32 +161,42 @@ try {
       const footer = rect('#map .maplibregl-ctrl-bottom-right');
       // Landscape settings scroll inside the panel. Portrait settings have their own fixed box.
       const separate = getComputedStyle(document.querySelector('#settings')).position === 'fixed';
-      const clear = box => box.right < innerWidth/2 || box.bottom < innerHeight/2 || box.top > innerHeight/2;
+      const map = rect('#map'), target = rect('#target');
+      const clear = box => box.right < target.left || box.bottom < target.top || box.top > target.bottom;
       return {
-        center:clear(panel) && clear(settings),
+        center:clear(panel) && clear(settings) &&
+          Math.abs(target.left + target.width/2 - map.left - map.width/2) <= 0.5 &&
+          Math.abs(target.top + target.height/2 - map.top - map.height/2) <= 0.5,
         attribution:(panel.right <= footer.left || panel.bottom <= footer.top) &&
           (!separate || settings.bottom <= footer.top),
         controls:panel.right <= nav.left,
-        profile:start.top >= nav.bottom && start.left >= panel.right &&
-          start.bottom <= footer.top &&
-          (start.bottom <= settings.top || start.left >= settings.right),
+        profile:start.bottom <= map.top && start.right <= innerWidth,
         fits:settings.left >= 0 && settings.right <= innerWidth && settings.height >= 80
       };
     });
     console.log(width, height, layout);
     assert.ok(Object.values(layout).every(Boolean));
     // A profile temporarily replaces the controls, including an open settings panel.
+    const sourcePosition = await sourceButton.boundingBox();
     await page.locator('#profile-start').tap();
     await page.waitForSelector('#profile-help');
     assert.equal(await page.locator('.panel').isVisible(), false);
-    assert.equal(await page.locator('#profile-start').isVisible(), false);
+    assert.deepEqual(await sourceButton.boundingBox(), sourcePosition);
+    assert.equal(await page.locator('#profile-start').getAttribute('aria-expanded'), 'true');
     assert.ok(await page.evaluate(() => document.querySelector('#map').getBoundingClientRect().bottom
       <= document.querySelector('#profile').getBoundingClientRect().top + 1));
-    await page.touchscreen.tap(Math.floor(width/2),Math.floor(height/4));
+    const mapBox = await page.locator('#map').boundingBox();
+    await page.touchscreen.tap(Math.floor(width/2), Math.floor(mapBox.y + mapBox.height/2));
     await page.getByText(/地図で終点 B/).waitFor();
+    if (width === 568) {
+      const nav = await page.locator('#map .maplibregl-ctrl-group').boundingBox();
+      assert.ok(nav.y + nav.height <= mapBox.y && nav.x + nav.width < sourcePosition.x);
+      assert.ok(await page.evaluate(() => document.elementFromPoint(426, 102)?.matches('#map canvas')));
+    }
     await checkSources({keyboard:true});
     assert.ok(await page.getByText(/地図で終点 B/).isVisible());
-    await page.locator('#profile-close').tap();
+    await page.locator(width === 390 ? '#profile-start' : '#profile-close').tap();
+    assert.equal(await page.locator('#profile-start').getAttribute('aria-expanded'), 'false');
     assert.ok(await page.locator('#relief').isVisible());
     await page.locator('#key summary').tap();
     await page.locator('#relief').selectOption('weak');
@@ -230,7 +256,11 @@ try {
   await page.waitForFunction(() => document.querySelector('#terrain').checked);
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.locator('#relief').isVisible());
-  assert.equal(await page.locator('#toggle').isVisible(), false);
+  assert.equal(await expanded(), 'true');
+  await page.locator('#toggle').press('Enter');
+  assert.equal(await page.locator('#relief').isVisible(), false);
+  await page.locator('#toggle').press('Enter');
+  assert.equal(await page.locator('#relief').isVisible(), true);
   await checkSources({keyboard:true});
 
   // Shared view from the attribution overlap report.

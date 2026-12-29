@@ -15,7 +15,8 @@ Python 3.12、Node.js 24 と npm を使用します。リポジトリ直下で�
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe prepare.py
+npm.cmd ci --ignore-scripts
+npm.cmd run build
 .\.venv\Scripts\python.exe serve.py
 ```
 
@@ -24,8 +25,10 @@ python -m venv .venv
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python prepare.py
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+npm ci --ignore-scripts
+npm run build
 .venv/bin/python serve.py
 ```
 
@@ -33,9 +36,9 @@ python3 -m venv .venv
 
 [http://127.0.0.1:8765/](http://127.0.0.1:8765/) を開きます。初回は田沢湖を表示します。表示に必要な範囲だけをインターネット経由で取得するため、全国版の変換やクラウドの認証情報は不要です。終了は端末で `Ctrl+C`。依存関係を導入した Python が有効なら、次回からは `npm.cmd start` でも起動できます。
 
-「湖沼」で湖を選ぶと、湖全体が画面に収まります。陸域は画面内の標高、湖底は選択した湖の公表深度に合わせて色分けします。「陸域の陰影」で陰影の強さを変え、「立体表示」と「淡色地図」で表示を切り替えられます。
+左上で湖を選ぶと、湖全体が画面に収まります。地図を動かし、中央のオレンジ色の点を調べたい場所に合わせてください。陸域は画面内の標高、湖底は選択した湖の公表深度に合わせて色分けします。「陸域の陰影」で陰影の強さを変え、「立体表示」と「淡色地図」で表示を切り替えられます。
 
-地図右下の **出典・使用データ** から、選択した湖の測量年と公表深度、[各表示の原典と加工方法](docs/viewer.md#出典とソフトウェア)を確認できます。断面図を開いている間も利用できます。
+ヘッダーの **出典・使用データ**（スマホは **出典**） から、選択した湖の測量年と公表深度、[各表示の原典と加工方法](docs/viewer.md#出典とソフトウェア)を確認できます。断面図を開いている間も利用できます。
 
 ## 全国版を利用する
 
@@ -58,7 +61,7 @@ python3 -m venv .venv
 | 目的 | ガイド | 関連ファイル |
 |---|---|---|
 | 対象の湖を調べる | [対象地域](docs/coverage.md) · [検索用地図](https://shiwaku.github.io/japan-lakebed-tiles/docs/coverage.html) | `docs/lakes.csv` |
-| 地形を表示する | [地図と段彩の設定](docs/viewer.md) | `web/`、`prepare.py`、`serve.py` |
+| 地形を表示する | [地図と段彩の設定](docs/viewer.md) | `viewer/`、`prepare.py`、`serve.py` |
 | 元タイルから再生成する | [変換・精度検査・テスト](docs/generation.md) | `lakebed.py`、`verify.py`、`build_levels.py`、`tests/` |
 | 配信を管理する | [静的サイトと R2](docs/publishing.md) | `publish_r2.py` |
 | 旧方式を参照する | [GeoTIFF 版の試作](legacy/README.md) | `legacy/` |

@@ -1,5 +1,5 @@
 import {alignTerrain,updateSources} from './lake.js';
-import {PMTiles} from './vendor/pmtiles.js';
+import {PMTiles} from 'pmtiles';
 import {local} from './config.js';
 
 // The GSI pale style is rendered with the same terrain and camera. Multiplication

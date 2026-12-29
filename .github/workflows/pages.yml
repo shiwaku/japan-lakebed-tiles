@@ -30,15 +30,15 @@ jobs:
           node-version: '24'
       - name: Build and test viewer
         run: |
+          npm ci --ignore-scripts
           npm run build
           npm test
-          git diff --exit-code -- web/lakes.js
+          git diff --exit-code -- viewer/src/lakes.js
       - name: Stage public files
         run: |
-          mkdir -p _site/{docs,licenses,vendor}
-          cp web/index.html web/*.js web/pale.json web/manifest.webmanifest web/icon-*.png web/apple-touch-icon.png _site/
-          cp web/licenses/*.txt _site/licenses/
-          cp web/vendor/{maplibre-gl.js,maplibre-gl.css,LICENSE.txt,pmtiles.js} _site/vendor/
+          mkdir -p _site/docs
+          cp web/{index.html,pale.json,manifest.webmanifest,icon-*.png,apple-touch-icon.png,sw.js,licenses.md} _site/
+          cp -r web/{assets,licenses} _site/
           cp docs/{coverage.html,lakes.csv} _site/docs/
       - id: manifest
         name: Record expected file hashes
@@ -46,7 +46,7 @@ jobs:
         run: |
           {
             echo 'checksums<<EOF'
-            sha256sum *.* docs/* licenses/* vendor/*
+            sha256sum *.* docs/* licenses/* assets/*
             echo EOF
           } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v5

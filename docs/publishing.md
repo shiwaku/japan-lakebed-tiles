@@ -1,6 +1,6 @@
 # 配信手順（管理者向け）
 
-PMTiles はカタログ用の R2 に配置済み。地図だけを別途配信する場合は `npm.cmd run build` 後に `web/` 内の HTML、JS、`pale.json`、`licenses/`、`vendor/` を配置する。公開 URL は [web/config.js](../web/config.js) で設定する。ブラウザに認証情報は置かない。
+PMTiles はカタログ用の R2 に配置済み。地図だけを別途配信する場合は `npm.cmd ci --ignore-scripts`、`npm.cmd run build` の順に実行し、`web/` の `index.html`、`assets/`、`pale.json`、`sw.js`、`manifest.webmanifest`、アイコン、`licenses.md` と `licenses/` を配置する。公開 URL は [viewer/src/config.js](../viewer/src/config.js) で設定する。ブラウザに認証情報は置かない。
 
 出典表示例　[国土地理院の湖水深タイル・基準水面標高タイル](https://maps.gsi.go.jp/development/ichiran.html)を加工して作成。[国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)を確認し、地形表示では [Mapterhorn の帰属表示](https://mapterhorn.com/attribution)も残す。
 

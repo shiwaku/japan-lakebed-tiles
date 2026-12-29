@@ -51,7 +51,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=Path("output/jp-gsi/lakebed/jp-gsi-lakebed.pmtiles"))
     parser.add_argument("--cache", type=Path, default=Path("data/gsi"))
-    parser.add_argument("--out", type=Path, default=Path("web/levels.js"))
+    parser.add_argument("--out", type=Path, default=Path("viewer/src/levels.js"))
     args = parser.parse_args()
     result = build(args.archive, args.cache)
     entries = ",\n".join(f'  "{key}": {json.dumps(value, separators=(",", ":"))}'

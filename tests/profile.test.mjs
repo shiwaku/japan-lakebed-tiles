@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProtocol,height} from '../web/lake.js';
-import {profileCSV,sampleLine,summarize} from '../web/profile.js';
+import {createProtocol,height} from '../viewer/src/lake.js';
+import {profileCSV,sampleLine,summarize} from '../viewer/src/profile.js';
 
 const signal=()=>new AbortController().signal;
 const tile=()=>new Uint8ClampedArray(512*512*4);

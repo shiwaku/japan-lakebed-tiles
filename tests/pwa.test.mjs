@@ -16,7 +16,8 @@ test('home screen assets resolve under the Pages subpath', () => {
   }
   assert.equal(manifest.display, 'standalone');
   const apple = html.match(/rel="apple-touch-icon" sizes="180x180" href="([^"]+)"/)[1];
-  const icons = [...manifest.icons, {src:apple, sizes:'180x180'}];
+  assert.equal(new URL(apple, scope).href, scope + 'apple-touch-icon.png');
+  const icons = [...manifest.icons, {src:'apple-touch-icon.png', sizes:'180x180'}];
   assert.deepEqual(icons.map(icon => icon.sizes).sort(), ['180x180', '192x192', '512x512']);
   for (const icon of icons) {
     assert.equal(new URL(icon.src, scope).href, scope + icon.src);
