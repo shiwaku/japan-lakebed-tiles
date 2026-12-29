@@ -100,24 +100,9 @@ main { position: relative; flex: 1; min-height: 0; overflow: hidden; background:
 }
 #map .maplibregl-ctrl { pointer-events: auto }
 #map .maplibregl-ctrl-group button { border-radius: 0; padding: 0 }
-#map .maplibregl-ctrl-bottom-right { max-width: calc(100% - 116px) }
-#map .maplibregl-ctrl-attrib {
-  margin: 0;
-  padding: 0 6px;
-  min-height: 24px;
-  max-width: 100%;
-  border: none;
-  border-radius: 5px 0 0;
-  background: #fffffff2;
-  font: 12px/24px system-ui, sans-serif;
-}
-#map .maplibregl-ctrl-attrib-inner {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  column-gap: 8px;
-}
-#map .maplibregl-ctrl-attrib a { color: #29474d; white-space: nowrap }
+/* Keep MapLibre's own open/closed styles. Wrap between links, clear of the panel. */
+#map .maplibregl-ctrl-bottom-right { max-width: max(50%, 100% - 370px) }
+#map .maplibregl-ctrl-attrib a { display: inline-block }
 #target, #hint::before {
   display: inline-block;
   border-radius: 50%;
@@ -218,8 +203,8 @@ label:has(:disabled) { opacity: .55 }
 .switches { justify-content: space-between; flex-wrap: wrap; margin-top: 6px }
 .switches label { gap: 6px; min-height: 34px }
 input { accent-color: var(--accent); margin: 0; width: 17px; height: 17px }
-details { margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px }
-summary { font-size: 14px; font-weight: 650; cursor: pointer; padding: 10px 0 0 }
+#key { margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px }
+#key summary { font-size: 14px; font-weight: 650; cursor: pointer; padding: 10px 0 0 }
 .scale-name { margin-top: 10px }
 .scale-name span { color: var(--muted) }
 .ramp { height: 10px; border-radius: 3px; margin: 4px 0 2px }
@@ -362,12 +347,11 @@ body:not(.profiling) #profile-start .back { display: none }
   .actions, .heading { gap: 6px }
   #profile-start { width: calc(3em + 42px) }
   .wide, .coverage { display: none }
-  button, select, summary, .layers label, .switches label { min-height: 44px }
+  button, select, #key summary, .layers label, .switches label { min-height: 44px }
   button { font-size: 13px; padding: 0 9px; gap: 4px }
   select { font-size: 16px }
   input { width: 21px; height: 21px }
   #map .maplibregl-ctrl-group button { width: 44px; height: 44px }
-  #map .maplibregl-ctrl-attrib { font-size: 11px }
   .panel { padding: 8px 10px; width: min(340px, 50% - 24px) }
   .values { font-size: 11px; margin-top: 7px }
   .values div:not([hidden]) + div { padding-left: 6px }
@@ -376,8 +360,8 @@ body:not(.profiling) #profile-start .back { display: none }
   .readout p, .guide { font-size: 11px; margin-top: 4px }
   #settings { margin-top: 8px; padding-top: 8px }
   .layers { margin-block: -5px 7px; padding-bottom: 3px }
-  .switches, details { margin-top: 2px }
-  summary { padding: 0; line-height: 44px }
+  .switches, #key { margin-top: 2px }
+  #key summary { padding: 0; line-height: 44px }
   #sources-body { padding: 14px 16px 18px }
   #sources form { padding: 4px 6px 4px 16px }
   #profile { padding-inline: 8px }
@@ -387,16 +371,18 @@ body:not(.profiling) #profile-start .back { display: none }
   #profile-summary, #profile-reading { font-size: 12px }
 }
 @media (max-width: 740px) and (orientation: portrait) {
+  #map .maplibregl-ctrl-bottom-right { max-width: calc(100% - 116px) }
   .panel {
     width: min(374px, 100% - 70px);
     max-height: calc(50% - 22px);
   }
   #settings {
+    --clearance: max(52px, var(--credits-height, 44px) + 8px);
     position: fixed;
-    bottom: calc(var(--bottom) + 52px);
+    bottom: calc(var(--bottom) + var(--clearance));
     left: calc(var(--left) + var(--edge));
     width: min(374px, 100% - var(--left) - var(--right) - 16px);
-    max-height: calc((100dvh - var(--top) - var(--bottom) - var(--bar)) / 2 - 68px);
+    max-height: calc((100dvh - var(--top) - var(--bottom) - var(--bar)) / 2 - 16px - var(--clearance));
     background: #fffffff7;
     padding: 10px 14px;
     overflow: auto;
