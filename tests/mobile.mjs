@@ -100,10 +100,35 @@ try {
   assert.ok(offsets.every(px => px < 0.01), 'Pale map offset in pixels: ' + offsets);
   const sources = page.getByRole('dialog', {name:'出典・使用データ'});
   const credits = page.locator('#map .maplibregl-ctrl-attrib');
+  const creditButton = credits.locator('summary.maplibregl-ctrl-attrib-button');
+  const creditText = credits.locator('.maplibregl-ctrl-attrib-inner');
   const sourceButton = page.getByRole('button', {name:'出典・使用データ', exact:true});
   async function checkSources({keyboard=false, year='1966年', pale='オン', ground='オン', lakebed='オン'}={}) {
     const before = page.url();
-    assert.match(await credits.innerText(), /国土地理院（加工）\s*© Mapterhorn/);
+    assert.equal(await page.locator('.maplibregl-ctrl-attrib').count(), 1);
+    assert.equal(await creditButton.getAttribute('aria-label'), '地図の出典を開閉');
+    const toggleCredits = () => keyboard ? creditButton.press('Enter') : creditButton.tap();
+    if (!await creditText.isVisible()) await toggleCredits();
+    await creditText.waitFor({state:'visible'});
+    // The text can be visible before ResizeObserver has moved the portrait
+    // sheet. Require the entire sheet to clear the expanded control.
+    await page.waitForFunction(() => {
+      const sheet = document.querySelector('#settings');
+      const footer = document.querySelector('#map .maplibregl-ctrl-bottom-right');
+      return getComputedStyle(sheet).position !== 'fixed' ||
+        sheet.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top;
+    });
+    const expected = [['MapLibre','https://maplibre.org/']];
+    if (ground==='オン') expected.push(['© Mapterhorn','https://mapterhorn.com/attribution/']);
+    if (lakebed==='オン') expected.push(
+      ['湖水深タイル','https://maps.gsi.go.jp/development/ichiran.html#lakedepth'],
+      ['基準水面標高タイル','https://maps.gsi.go.jp/development/ichiran.html#lakedepth_standard']);
+    if (pale==='オン') expected.push(['最適化ベクトルタイル','https://github.com/gsi-cyberjapan/optimal_bvmap']);
+    const actual = await creditText.locator('a').evaluateAll(links => links.map(a => [a.textContent,a.href]));
+    assert.deepEqual(actual.sort(),expected.sort());
+    const text = await creditText.innerText();
+    assert.equal(text.includes('国土地理院'), lakebed==='オン' || pale==='オン');
+    assert.doesNotMatch(text,/国土地理院（加工）/);
     const layout = await page.evaluate(() => {
       const bounds = selector => document.querySelector(selector).getBoundingClientRect();
       const bar = bounds('#map .maplibregl-ctrl-bottom-right');
@@ -123,11 +148,23 @@ try {
         header: control.bottom <= bounds('#map').top && control.left >= bounds('.toolbar h1').right &&
           control.right + 4 <= bounds('#profile-start').left && bounds('#profile-start').right <= innerWidth,
         separated: credit.top - control.bottom >= 8 && control.height >= (innerWidth <= 740 ? 44 : 38),
-        links: links.length === 2 && links.every(clickable),
+        links: links.every(clickable),
+        toggle: clickable(document.querySelector('#map .maplibregl-ctrl-attrib-button')),
         button: clickable(document.querySelector('#sources-open'))
       };
     });
-    assert.ok(Object.values(layout).every(Boolean), JSON.stringify({viewport:page.viewportSize(),layout}));
+    if (!Object.values(layout).every(Boolean)) {
+      const boxes = await page.evaluate(() => ['#map','#settings','.maplibregl-ctrl-attrib',
+        '.maplibregl-ctrl-attrib-button','.maplibregl-ctrl-bottom-right'].map(selector => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return [selector, box.toJSON(), hit?.id || hit?.className];
+      }));
+      assert.fail(JSON.stringify({viewport:page.viewportSize(),layout,boxes}));
+    }
+    await toggleCredits();
+    await creditText.waitFor({state:'hidden'});
+    assert.ok(await creditButton.isVisible());
     if (keyboard) await sourceButton.press('Enter');
     else await sourceButton.tap();
     await sources.waitFor();
@@ -211,6 +248,7 @@ try {
     await page.locator('#relief').selectOption('weak');
     await page.locator('#names').uncheck();
     assert.equal(await page.locator('#pale').isVisible(), false);
+    assert.equal(await creditText.isVisible(), false);
     await checkSources({pale:'オフ'});
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     await page.locator('#names').check();
@@ -371,6 +409,9 @@ try {
   await checkLayers(true,false);
   await groundToggle.tap();
   await checkLayers(false,false);
+  await page.locator('#names').uncheck();
+  await checkSources({ground:'オフ',lakebed:'オフ',pale:'オフ'});
+  await page.locator('#names').check();
   await open(hash);
   await page.waitForFunction(()=>document.querySelector('#ground').checked);
   await checkLayers(true,true);

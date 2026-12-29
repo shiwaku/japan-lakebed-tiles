@@ -7,12 +7,12 @@ import { visibleRanges } from './ranges.js'
 import { archiveUrl, baseUrl } from './config.js'
 import { sites } from './lakes.js'
 import {
-  decodeImage, createProtocol, source, attribution, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM,
+  decodeImage, createProtocol, source, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM,
   alignTerrain, jumpCamera, releaseElevation, updateSources,
 } from './lake.js'
 import { mountPale } from './names.js'
 import { mountProfile } from './profile-view.js'
-import { mountSources } from './sources'
+import { mapCredits, mountSources } from './sources'
 import { createReadout } from './readout'
 import { legend } from './legend'
 import './pwa.js'
@@ -136,7 +136,7 @@ function style(): StyleSpecification {
       dem: source(mode()),
       tint: {
         type: 'raster', tileSize: 512, minzoom: MIN_ZOOM, maxzoom: MAX_DEM_ZOOM,
-        tiles: [currentUrl], attribution,
+        tiles: [currentUrl],
       },
     },
     layers: [
@@ -184,9 +184,23 @@ const [lng, lat] = camera?.center ?? currentLake().center
 const map = new maplibregl.Map({
   container: 'map', style: style(), minZoom: MIN_ZOOM, maxZoom: 17, maxPitch: 60,
   renderWorldCopies: false, maxBounds: [[122, 20], [154, 46]], attributionControl: false,
+  locale: { 'AttributionControl.ToggleAttribution': '地図の出典を開閉' },
   ...defaultAngle, ...camera, center: [lng, lat], zoom: camera?.zoom ?? LAKE_ZOOM,
 })
-map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: attribution }))
+let attribution: maplibregl.AttributionControl | undefined
+function updateAttribution() {
+  // MapLibre has no setter for customAttribution. Preserve the user's choice
+  // when replacing the standard control, including after a map drag.
+  const collapsed = attribution && !container.querySelector('.maplibregl-compact-show')
+  if (attribution) map.removeControl(attribution)
+  attribution = new maplibregl.AttributionControl({
+    compact: true,
+    customAttribution: mapCredits(ground.checked, lakebed.checked, names.checked),
+  })
+  map.addControl(attribution, 'bottom-right')
+  if (collapsed) container.querySelector<HTMLElement>('.maplibregl-ctrl-attrib-button')?.click()
+}
+updateAttribution()
 map.addControl(new maplibregl.NavigationControl())
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }))
 let styleReady = false
@@ -251,6 +265,19 @@ function keepTargetVisible() {
   positionTarget(padding)
   map.setPadding(padding)
 }
+// On portrait phones the settings sheet sits above the attribution, whose
+// height depends on wrapping, language and whether the user has collapsed it.
+const footer = container.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right')!
+function reserveCredits() {
+  const height = footer.offsetHeight + 'px'
+  if (settings.style.getPropertyValue('--credits-height') !== height) {
+    settings.style.setProperty('--credits-height', height)
+  }
+}
+// Reserve the new space as soon as the native details element opens. Keep
+// observing the wrapper as links rewrap or MapLibre collapses it on drag.
+footer.addEventListener('toggle', reserveCredits, true)
+new ResizeObserver(reserveCredits).observe(footer)
 const controls = new ResizeObserver(keepTargetVisible)
 controls.observe(panel)
 controls.observe(settings)
@@ -285,6 +312,7 @@ map.on('error', event => warn(event.error))
 relief.onchange = refreshTint
 names.onchange = () => {
   document.querySelector<HTMLElement>('#pale')!.style.visibility = names.checked ? 'visible' : 'hidden'
+  updateAttribution()
 }
 function applyTerrain(changed = 'terrain') {
   if (!styleReady) {
@@ -297,6 +325,7 @@ function applyTerrain(changed = 'terrain') {
 }
 function applyLayers() {
   showLayers()
+  updateAttribution()
   refreshProfile()
   warning.textContent = ''
   landRange = null

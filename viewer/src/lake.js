@@ -326,12 +326,10 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   return protocol;
 }
 
-export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">国土地理院（加工）</a> <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">© Mapterhorn</a>';
-
 /** @returns {import('maplibre-gl').RasterDEMSourceSpecification} */
 export function source(mode = 'live') {
   return {type:'raster-dem', encoding:'terrarium', tileSize:512, minzoom:MIN_ZOOM, maxzoom:MAX_DEM_ZOOM,
-    tiles:['lakebed://' + mode + '/{z}/{x}/{y}'], attribution};
+    tiles:['lakebed://' + mode + '/{z}/{x}/{y}']};
 }
 
 // MapLibre GL JS 5.24 uses an extra parent level for the terrain mesh.
