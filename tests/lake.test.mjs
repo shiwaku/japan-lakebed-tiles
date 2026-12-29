@@ -1,11 +1,11 @@
-import {parseView,viewHash} from '../web/view-hash.js';
-import {lakeRange,stretch,visibleRanges} from '../web/ranges.js';
-import {sites} from '../web/lakes.js';
+import {parseView,viewHash} from '../viewer/src/view-hash.js';
+import {lakeRange,stretch,visibleRanges} from '../viewer/src/ranges.js';
+import {sites} from '../viewer/src/lakes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, jumpCamera, updateSources} from '../web/lake.js';
+import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, jumpCamera, updateSources} from '../viewer/src/lake.js';
 
-import {depthsFromBed,hypsometry} from '../web/colors.js';
+import {depthsFromBed,hypsometry} from '../viewer/src/colors.js';
 
 const grid = () => new Uint8ClampedArray(256*256*4);
 const base = () => new Uint8ClampedArray(512*512*4);

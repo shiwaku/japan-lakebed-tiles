@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>湖底地形 | Japan Lakebed Tiles</title>
+  <meta name="description" content="日本の67湖沼を3D地図で見渡し、水深や湖底標高、地形断面図とその出典を確認できます。">
+  <meta name="theme-color" content="#08665d">
+  <meta name="apple-mobile-web-app-title" content="湖底地形">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+</head>
+<body>
+  <header class="toolbar">
+    <img src="/icon-192.png" width="38" height="38" alt="">
+    <h1>湖底地形</h1>
+    <span class="coverage">全国 <strong>67</strong> 湖沼</span>
+    <div class="actions">
+      <button id="sources-open" type="button" aria-label="出典・使用データ" aria-haspopup="dialog" aria-controls="sources">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/>
+        </svg>
+        <span>出典<span class="wide">・使用データ</span></span>
+      </button>
+      <button id="profile-start" class="primary" type="button" disabled aria-controls="profile" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="draw" d="M3 4v16h18M6 9l5 7h4l6-11M8 9h9"/>
+          <path class="back" d="M20 12H4m7-7-7 7 7 7"/>
+        </svg>
+        <span class="draw">断面図</span><span class="back">地図へ</span>
+      </button>
+    </div>
+  </header>
+  <main aria-label="湖底の3D地図">
+    <div id="map"></div>
+    <div id="pale" aria-hidden="true"></div>
+    <div id="target" aria-hidden="true"></div>
+    <aside class="panel" aria-label="湖沼と中心点の標高">
+      <div class="heading">
+        <select id="lake" aria-label="湖沼"></select>
+        <button id="toggle" type="button" aria-controls="settings" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 7h4m6 0h10M2 17h10m6 0h4"/>
+            <circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+          </svg>
+          設定
+        </button>
+      </div>
+      <div class="readout">
+        <div class="values">
+          <div>水深<output aria-label="水深" id="depth">—</output></div>
+          <div>湖底標高<output aria-label="湖底標高" id="height">—</output></div>
+          <div>Mapterhorn<output aria-label="Mapterhorn の標高" id="baseHeight">—</output></div>
+        </div>
+        <p id="connection" role="status" hidden><span></span> <button type="button">再読み込み</button></p>
+        <p id="hint" role="status">中心点の地形を読み込んでいます</p>
+        <p id="pale-warning" role="alert"></p>
+        <p id="warning" role="alert"></p>
+      </div>
+      <div id="settings" hidden>
+        <div class="controls">
+          <label>陸域の陰影
+            <select id="relief">
+              <option value="auto">自動</option>
+              <option value="weak">弱</option>
+              <option value="normal">標準</option>
+              <option value="strong">強</option>
+              <option value="off">なし</option>
+            </select>
+          </label>
+          <div class="switches">
+            <label><input type="checkbox" id="terrain" checked>立体表示</label>
+            <label><input type="checkbox" id="names" checked>淡色地図</label>
+          </div>
+        </div>
+        <details id="key" open>
+          <summary>凡例</summary>
+          <div class="scale-name">陸域の標高（m）<span id="land-source"></span></div>
+          <div class="ramp" id="ground-ramp"></div>
+          <div class="ticks"></div>
+          <div class="scale-name">水深（m）<span id="water-source"></span></div>
+          <div class="ramp" id="lake-ramp"></div>
+          <div class="ticks"></div>
+        </details>
+      </div>
+    </aside>
+  </main>
+  <section id="profile" aria-labelledby="profile-title" hidden>
+    <div id="profile-inner">
+      <header class="profile-actions">
+        <h2 id="profile-title">地形断面図</h2>
+        <button id="profile-png" title="断面図をPNGで保存" disabled>PNG</button>
+        <button id="profile-csv" title="測線のデータをCSVで保存" disabled>CSV</button>
+        <button id="profile-reset">再指定</button>
+        <button id="profile-close" aria-label="断面図を閉じる">×</button>
+      </header>
+      <p id="profile-help" role="status"></p>
+      <div id="profile-data" hidden>
+        <p id="profile-summary"></p>
+        <div id="profile-graph">
+          <canvas id="profile-canvas" role="slider" tabindex="0" aria-label="断面図上の位置" aria-valuemin="0"></canvas>
+          <span id="profile-guide"></span>
+        </div>
+        <p id="profile-reading"></p>
+      </div>
+    </div>
+  </section>
+  <dialog id="sources" aria-labelledby="sources-title">
+    <form method="dialog">
+      <h2 id="sources-title">出典・使用データ</h2>
+      <button id="sources-close" aria-label="出典・使用データを閉じる" autofocus>×</button>
+    </form>
+    <div id="sources-body" tabindex="0">
+      <section id="survey">
+        <h3 id="sources-lake"></h3>
+        <p class="metrics"><span>測量年<strong id="sources-year"></strong></span><span>公表深度<strong id="sources-depth"></strong></span></p>
+        <p>水深の色分けには、国土地理院の<a href="https://www.gsi.go.jp/kankyochiri/koshouchousa-list.html" target="_blank" rel="noopener">調査実施湖沼一覧</a>にある公表深度を使います。測量年は湖ごとに異なり、地図の値は現在の水位や水深を示すものではありません。</p>
+      </section>
+      <h3>水深と湖底標高</h3>
+      <p>国土地理院の<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">湖水深タイル</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth_standard" target="_blank" rel="noopener">基準水面標高タイル</a>を加工し、基準水面標高から水深を引いて湖底標高を求めます。中心点の水深は基準水面と湖底の標高差です。</p>
+      <h3>陸域の地形と陰影</h3>
+      <p><a href="https://mapterhorn.com/data-access/" target="_blank" rel="noopener">Mapterhorn Terrain</a>（<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">原典一覧</a>）の標高を色分けし、陰影を付けています。中心点の「Mapterhorn」は、湖底を合成する前の同じ地点の標高です。</p>
+      <h3>淡色地図の地名・道路・等高線<span id="sources-pale"></span></h3>
+      <p>国土地理院の<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">最適化ベクトルタイル</a>の淡色地図風スタイルを加工し、背景や水面の塗りを除いて湖名・山名を強調しています。</p>
+      <section id="distribution">
+        <h3>配信と描画</h3>
+        <p id="status"></p>
+        <p><a id="archive">湖底 PMTiles</a> <span id="count"></span></p>
+        <p>全国版には湖底標高のみを収録。陸域と淡色地図は別途取得し、MapLibre GL JS で重ねます。</p>
+      </section>
+    </div>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

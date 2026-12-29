@@ -4,7 +4,31 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {chromium} from 'playwright-core';
-import {BASE} from '../web/lake.js';
+import {build} from 'vite';
+import {BASE} from '../viewer/src/lake.js';
+
+// Capture both maps in a test-only entry, leaving production globals untouched.
+await build({
+  logLevel:'error',
+  build:{outDir:'../work/browser-test'},
+  plugins:[{
+    name:'observe-map-positions',
+    transformIndexHtml: {
+      order:'pre',
+      handler: html => html.replace('<head>', `<head>
+        <script type="module">
+          import maplibregl from 'maplibre-gl';
+          window.maps = {};
+          maplibregl.Map = class extends maplibregl.Map {
+            constructor(options) {
+              super(options);
+              window.maps[options.container] = this;
+            }
+          };
+        </script>`),
+    },
+  }],
+});
 
 // Chrome's offline emulation can leave the worker online. Disconnect
 // the test origin too, so navigation must use the worker's fallback.
@@ -13,11 +37,11 @@ const types = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css',
   '.webmanifest':'application/manifest+json', '.png':'image/png', '.json':'application/json'};
 const server = createServer(async (req,res) => {
   if (disconnected) return res.destroy();
-  const file = req.url.match(/^\/japan-lakebed-tiles\/((?:vendor\/)?[\w.-]*)$/)?.[1];
+  const file = req.url.match(/^\/japan-lakebed-tiles\/((?:assets\/)?[\w.-]*)$/)?.[1];
   if (file === undefined) return res.writeHead(404).end();
   try {
     const name = file || 'index.html';
-    const data = await readFile(new URL('../web/' + name, import.meta.url));
+    const data = await readFile(new URL('../work/browser-test/' + name, import.meta.url));
     res.writeHead(200, {'Content-Type':types[extname(name)], 'Cache-Control':'no-store'}).end(data);
   } catch {
     res.writeHead(404).end();
@@ -47,19 +71,6 @@ try {
     ? route.fulfill({contentType:'image/png', body:Buffer.from(terrain, 'base64'),
         headers:{'Access-Control-Allow-Origin':'*'}})
     : route.abort());
-  // Capture both MapLibre instances in the test page only.
-  await page.addInitScript(() => {
-    document.addEventListener('load', event => {
-      if (!event.target.src?.endsWith('/vendor/maplibre-gl.js')) return;
-      window.maps = {};
-      maplibregl.Map = class extends maplibregl.Map {
-        constructor(options) {
-          super(options);
-          window.maps[options.container] = this;
-        }
-      };
-    }, true);
-  });
   await page.goto(root + hash);
   await page.waitForSelector('#map .maplibregl-ctrl-group');
   assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).scope), root);
@@ -86,8 +97,56 @@ try {
     return errors;
   });
   assert.ok(offsets.every(px => px < 0.01), 'Pale map offset in pixels: ' + offsets);
+  const sources = page.getByRole('dialog', {name:'出典・使用データ'});
+  const credits = page.locator('#map .maplibregl-ctrl-attrib');
+  const sourceButton = page.getByRole('button', {name:'出典・使用データ', exact:true});
+  async function checkSources({keyboard=false, year='1966年', pale='オン'}={}) {
+    const before = page.url();
+    assert.match(await credits.innerText(), /国土地理院（加工）\s*© Mapterhorn/);
+    const layout = await page.evaluate(() => {
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const bar = bounds('#map .maplibregl-ctrl-bottom-right');
+      const nav = bounds('#map .maplibregl-ctrl-group');
+      const control = bounds('#sources-open');
+      const credit = bounds('#map .maplibregl-ctrl-attrib');
+      const links = [...document.querySelectorAll('#map .maplibregl-ctrl-attrib a')];
+      const clickable = element => {
+        const {left,right,top,bottom} = element.getBoundingClientRect();
+        return [left+2,(left+right)/2,right-2].every(x =>
+          element.contains(document.elementFromPoint(x,(top+bottom)/2)));
+      };
+      return {
+        scale: bar.left >= bounds('#map .maplibregl-ctrl-scale').right,
+        visible: bar.right <= innerWidth && bar.bottom <= bounds('#map').bottom,
+        navigation: bar.top >= nav.bottom || bar.right <= nav.left,
+        header: control.bottom <= bounds('#map').top && control.left >= bounds('.toolbar h1').right &&
+          control.right + 4 <= bounds('#profile-start').left && bounds('#profile-start').right <= innerWidth,
+        separated: credit.top - control.bottom >= 8 && control.height >= (innerWidth <= 740 ? 44 : 38),
+        links: links.length === 2 && links.every(clickable),
+        button: clickable(document.querySelector('#sources-open'))
+      };
+    });
+    assert.ok(Object.values(layout).every(Boolean), JSON.stringify({viewport:page.viewportSize(),layout}));
+    if (keyboard) await sourceButton.press('Enter');
+    else await sourceButton.tap();
+    await sources.waitFor();
+    assert.equal(await sources.locator('#sources-year').innerText(), year);
+    assert.equal(await sources.locator('a[href*="#lakedepth"]').count(), 2);
+    assert.equal(await sources.locator('a[href*="mapterhorn.com/attribution"]').count(), 1);
+    assert.equal(await sources.locator('a[href*="optimal_bvmap"]').count(), 1);
+    assert.equal(await sources.locator('#sources-pale').innerText(), pale);
+    assert.ok(await sources.locator('#sources-body').evaluate(body =>
+      body.scrollWidth <= body.clientWidth && body.scrollTop === 0));
+    await sources.locator('#archive').scrollIntoViewIfNeeded();
+    if (keyboard) await page.keyboard.press('Escape');
+    else await sources.getByRole('button', {name:/閉じる/}).tap();
+    await sources.waitFor({state:'hidden'});
+    assert.ok(await sourceButton.evaluate(btn => btn === document.activeElement));
+    assert.equal(page.url(), before);
+  }
   for (const [width,height] of [[390,844],[844,390],[320,568],[568,320]]) {
     await page.setViewportSize({width,height});
+    await checkSources();
     const toggle = page.locator('#toggle');
     assert.equal(await page.locator('#relief').isVisible(), false);
     for (const id of ['lake','depth','height','baseHeight']) {
@@ -99,32 +158,52 @@ try {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       const panel = rect('.panel'), settings = rect('#settings');
       const nav = rect('#map .maplibregl-ctrl-group'), start = rect('#profile-start');
-      const clear = box => box.right < innerWidth/2 || box.bottom < innerHeight/2 || box.top > innerHeight/2;
+      const footer = rect('#map .maplibregl-ctrl-bottom-right');
+      // Landscape settings scroll inside the panel. Portrait settings have their own fixed box.
+      const separate = getComputedStyle(document.querySelector('#settings')).position === 'fixed';
+      const map = rect('#map'), target = rect('#target');
+      const clear = box => box.right < target.left || box.bottom < target.top || box.top > target.bottom;
       return {
-        center:clear(panel) && clear(settings),
-        attribution:settings.bottom <= rect('#map .maplibregl-ctrl-attrib').top,
+        center:clear(panel) && clear(settings) &&
+          Math.abs(target.left + target.width/2 - map.left - map.width/2) <= 0.5 &&
+          Math.abs(target.top + target.height/2 - map.top - map.height/2) <= 0.5,
+        attribution:(panel.right <= footer.left || panel.bottom <= footer.top) &&
+          (!separate || settings.bottom <= footer.top),
         controls:panel.right <= nav.left,
-        profile:start.top >= nav.bottom && start.left >= panel.right &&
-          start.bottom <= rect('#map .maplibregl-ctrl-attrib').top &&
-          (start.bottom <= settings.top || start.left >= settings.right),
+        profile:start.bottom <= map.top && start.right <= innerWidth,
         fits:settings.left >= 0 && settings.right <= innerWidth && settings.height >= 80
       };
     });
     console.log(width, height, layout);
     assert.ok(Object.values(layout).every(Boolean));
     // A profile temporarily replaces the controls, including an open settings panel.
+    const sourcePosition = await sourceButton.boundingBox();
     await page.locator('#profile-start').tap();
     await page.waitForSelector('#profile-help');
     assert.equal(await page.locator('.panel').isVisible(), false);
-    assert.equal(await page.locator('#profile-start').isVisible(), false);
+    assert.deepEqual(await sourceButton.boundingBox(), sourcePosition);
+    assert.equal(await page.locator('#profile-start').getAttribute('aria-expanded'), 'true');
     assert.ok(await page.evaluate(() => document.querySelector('#map').getBoundingClientRect().bottom
       <= document.querySelector('#profile').getBoundingClientRect().top + 1));
-    await page.locator('#profile-close').tap();
+    const mapBox = await page.locator('#map').boundingBox();
+    await page.touchscreen.tap(Math.floor(width/2), Math.floor(mapBox.y + mapBox.height/2));
+    await page.getByText(/地図で終点 B/).waitFor();
+    if (width === 568) {
+      const nav = await page.locator('#map .maplibregl-ctrl-group').boundingBox();
+      assert.ok(nav.y + nav.height <= mapBox.y && nav.x + nav.width < sourcePosition.x);
+      assert.ok(await page.evaluate(() => document.elementFromPoint(426, 102)?.matches('#map canvas')));
+    }
+    await checkSources({keyboard:true});
+    assert.ok(await page.getByText(/地図で終点 B/).isVisible());
+    await page.locator(width === 390 ? '#profile-start' : '#profile-close').tap();
+    assert.equal(await page.locator('#profile-start').getAttribute('aria-expanded'), 'false');
     assert.ok(await page.locator('#relief').isVisible());
     await page.locator('#key summary').tap();
     await page.locator('#relief').selectOption('weak');
     await page.locator('#names').uncheck();
     assert.equal(await page.locator('#pale').isVisible(), false);
+    await checkSources({pale:'オフ'});
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     await page.locator('#names').check();
     assert.ok(await page.locator('#pale').isVisible());
     await toggle.tap();
@@ -139,6 +218,7 @@ try {
   await page.locator('#lake').selectOption({label:'猪苗代湖（福島）'});
   assert.equal(await expanded(), 'false');
   assert.equal(await page.locator('#settings').isVisible(), false);
+  await checkSources({year:'1966–1967年'});
   await page.locator('#toggle').tap();
   await open('#' + encodeURIComponent('山梨/精進湖'));
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
@@ -168,6 +248,7 @@ try {
   const turned = '#13/39.720359/140.66195/-135/44&terrain=0';
   await open(turned);
   await page.waitForFunction(() => !document.querySelector('#terrain').checked);
+  await checkSources();
   await page.locator('#lake').selectOption({label:'北浦（茨城）'});
   assert.match(new URL(page.url()).hash, /\/-135\/44&terrain=0/);
   assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) < 13);
@@ -175,7 +256,20 @@ try {
   await page.waitForFunction(() => document.querySelector('#terrain').checked);
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.locator('#relief').isVisible());
-  assert.equal(await page.locator('#toggle').isVisible(), false);
+  assert.equal(await expanded(), 'true');
+  await page.locator('#toggle').press('Enter');
+  assert.equal(await page.locator('#relief').isVisible(), false);
+  await page.locator('#toggle').press('Enter');
+  assert.equal(await page.locator('#relief').isVisible(), true);
+  await checkSources({keyboard:true});
+
+  // Shared view from the attribution overlap report.
+  const reported = '#12.502/39.7121744/140.6475438/-15/44';
+  await open(reported);
+  await page.waitForFunction(value => location.hash === value, reported);
+  await checkSources({keyboard:true});
+  await open(hash);
+  await page.waitForFunction(value => location.hash === value, hash);
 
   await context.setOffline(true);
   await page.waitForSelector('#connection button');

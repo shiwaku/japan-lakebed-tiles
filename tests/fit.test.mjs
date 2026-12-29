@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitBest,fitLake,freeAreas} from '../web/fit.js';
-import {sites} from '../web/lakes.js';
+import {fitBest,fitLake,freeAreas} from '../viewer/src/fit.js';
+import {sites} from '../viewer/src/lakes.js';
 
 const lakes={
   inawashiro:{bounds:[140.0187,37.413,140.1553,37.5342],maxDepth:93.5},

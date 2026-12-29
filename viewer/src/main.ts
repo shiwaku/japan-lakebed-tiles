@@ -1,0 +1,235 @@
+import maplibregl, { type RasterTileSource, type StyleSpecification } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import { FetchSource, PMTiles } from 'pmtiles'
+import { fitBest, freeAreas } from './fit.js'
+import { parseView, viewHash } from './view-hash.js'
+import { visibleRanges } from './ranges.js'
+import { archiveUrl, baseUrl } from './config.js'
+import { sites } from './lakes.js'
+import {
+  decodeImage, createProtocol, source, attribution, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM,
+  alignTerrain, jumpCamera, updateSources,
+} from './lake.js'
+import { mountPale } from './names.js'
+import { mountProfile } from './profile-view.js'
+import { mountSources } from './sources'
+import { createReadout } from './readout'
+import { legend } from './legend'
+import './pwa.js'
+import './style.css'
+
+const lake = document.querySelector<HTMLSelectElement>('#lake')!
+const relief = document.querySelector<HTMLSelectElement>('#relief')!
+const terrain = document.querySelector<HTMLInputElement>('#terrain')!
+const names = document.querySelector<HTMLInputElement>('#names')!
+const toggle = document.querySelector<HTMLButtonElement>('#toggle')!
+const settings = document.querySelector<HTMLElement>('#settings')!
+const warning = document.querySelector('#warning')!
+const container = document.querySelector<HTMLElement>('#map')!
+const groups = new Map<string, HTMLOptGroupElement>()
+for (const [i, site] of sites.entries()) {
+  let group = groups.get(site.region)
+  if (!group) {
+    group = document.createElement('optgroup')
+    group.label = site.region
+    groups.set(site.region, group)
+    lake.append(group)
+  }
+  group.append(new Option(site.name + '（' + site.prefecture + '）', String(i)))
+}
+
+const initial = parseView(location.hash)
+lake.selectedIndex = initial ? sites.indexOf(initial.lake) : sites.findIndex(s => s.name === '田沢湖')
+terrain.checked = initial?.terrain ?? true
+const currentLake = () => sites[Number(lake.value)]
+const compact = matchMedia('(max-width: 740px), (max-height: 540px)')
+function showSettings(open: boolean) {
+  toggle.setAttribute('aria-expanded', String(open))
+  settings.hidden = !open
+  if (open) settings.scrollTop = 0
+}
+showSettings(!compact.matches)
+document.querySelector<HTMLDetailsElement>('#key')!.open = !compact.matches
+compact.addEventListener('change', () => showSettings(!compact.matches))
+toggle.onclick = () => showSettings(settings.hidden)
+settings.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    showSettings(false)
+    toggle.focus()
+  }
+})
+mountSources(currentLake, names)
+
+// A cached partial response can truncate a range request in Chrome on macOS too.
+const remote = new FetchSource(archiveUrl)
+remote.chromeWindowsNoCache = true
+const archive = new PMTiles(remote)
+const readout = createReadout()
+const warn = (error: unknown) => {
+  console.error(error)
+  warning.textContent = '地形の取得に失敗しました。接続を確認し、再読み込みしてください。'
+}
+const protocol = createProtocol({
+  base: baseUrl,
+  async readArchive(z, x, y, signal) {
+    const hit = await archive.getZxy(z, x, y, signal)
+    if (!hit) return null
+    return decodeImage(new Blob([hit.data], { type: 'image/webp' }), 512, archiveUrl)
+  },
+  onError: warn,
+  onLake(_mode, key, lake, ground, depths, level) {
+    readout.remember(map, key, { lake, ground, depths, level })
+  },
+})
+maplibregl.addProtocol('lakebed', protocol)
+
+let landRange: number[] | null = null
+let needsRange = true
+function tintUrl() {
+  const range = legend(currentLake(), landRange)
+  return 'lakebed://depth/static/{z}/{x}/{y}?relief=' + relief.value + '&range=' + range.join(',')
+}
+let currentUrl = tintUrl()
+function refreshTint() {
+  const url = tintUrl()
+  if (url === currentUrl) return
+  currentUrl = url
+  map.getSource<RasterTileSource>('tint')!.setTiles([url])
+}
+function style(): StyleSpecification {
+  return {
+    version: 8,
+    sources: {
+      dem: source('static'),
+      tint: {
+        type: 'raster', tileSize: 512, minzoom: MIN_ZOOM, maxzoom: MAX_DEM_ZOOM,
+        tiles: [currentUrl], attribution,
+      },
+    },
+    layers: [
+      { id: 'paper', type: 'background', paint: { 'background-color': '#ffffff' } },
+      { id: 'hypsometry', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 } },
+    ],
+    ...(terrain.checked ? { terrain: { source: 'dem', exaggeration: 1 } } : {}),
+  }
+}
+
+const defaultAngle = { bearing: -15, pitch: 44 }
+function fitView({ bearing, pitch }: typeof defaultAngle) {
+  const { clientWidth: width, clientHeight: height } = container
+  const lake = currentLake()
+  // fitBest uses positions inside the map, excluding the toolbar and safe area.
+  const origin = container.getBoundingClientRect()
+  const box = (selector: string) => {
+    const rect = document.querySelector(selector)!.getBoundingClientRect()
+    return new DOMRect(rect.x - origin.x, rect.y - origin.y, rect.width, rect.height)
+  }
+  const small = () => { warning.textContent = '画面が小さいため、湖全体を表示できません。' }
+  let areas
+  try {
+    areas = freeAreas({
+      panel: box('.panel'),
+      buttons: box('#map .maplibregl-ctrl-top-right'),
+      footer: box('#map .maplibregl-ctrl-bottom-right'),
+    }, width, height)
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    small()
+    return { bearing, pitch, center: lake.center, zoom: LAKE_ZOOM }
+  }
+  const { center, zoom, fits } = fitBest({
+    bounds: lake.bounds, width, height, areas, bearing, pitch,
+    maxDepth: terrain.checked ? lake.maxDepth : 0, minZoom: MIN_ZOOM,
+  })
+  if (!fits) small()
+  return { center, zoom, bearing, pitch }
+}
+
+const camera = initial?.camera
+const [lng, lat] = camera?.center ?? currentLake().center
+const map = new maplibregl.Map({
+  container: 'map', style: style(), minZoom: MIN_ZOOM, maxZoom: 17, maxPitch: 60,
+  renderWorldCopies: false, maxBounds: [[122, 20], [154, 46]], attributionControl: false,
+  ...defaultAngle, ...camera, center: [lng, lat], zoom: camera?.zoom ?? LAKE_ZOOM,
+})
+map.addControl(new maplibregl.AttributionControl({ compact: false }))
+map.addControl(new maplibregl.NavigationControl())
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }))
+map.on('style.load', () => alignTerrain(map))
+let resetPale: ((style: StyleSpecification) => void) | undefined
+mountPale(map, maplibregl, style).then(reset => { resetPale = reset }).catch(error => {
+  console.error(error)
+  document.querySelector('#pale-warning')!.textContent = '淡色地図を読み込めませんでした。'
+})
+mountProfile(map, (x: number, y: number, signal: AbortSignal) => protocol.profileTile('static', x, y, signal))
+
+// Fit after all controls are mounted. A shared camera must never be re-fitted.
+if (!camera) jumpCamera(map, fitView(defaultAngle))
+map.on('move', () => readout.inspect(map))
+function saveView() {
+  const hash = viewHash({
+    center: map.getCenter().toArray(), zoom: map.getZoom(),
+    bearing: map.getBearing(), pitch: map.getPitch(),
+  }, currentLake(), terrain.checked)
+  if (location.hash !== hash) history.replaceState(history.state, '', hash)
+}
+map.on('moveend', () => { needsRange = true; saveView() })
+saveView()
+map.on('resize', () => { needsRange = true })
+// Wait until both camera and DEM settle. Recoloring itself fires another idle event.
+map.on('idle', () => {
+  readout.inspect(map)
+  if (!needsRange) return
+  needsRange = false
+  landRange = visibleRanges(map, readout.tiles, 'depth', false).land
+  refreshTint()
+})
+map.on('error', event => warn(event.error))
+relief.onchange = refreshTint
+names.onchange = () => {
+  document.querySelector<HTMLElement>('#pale')!.style.visibility = names.checked ? 'visible' : 'hidden'
+}
+function applyTerrain() {
+  const view = style()
+  updateSources(map, view, 'terrain')
+  resetPale?.(view)
+}
+terrain.onchange = () => {
+  needsRange = true
+  warning.textContent = ''
+  applyTerrain()
+  map.easeTo({ pitch: terrain.checked ? 44 : 0, duration: 400 })
+}
+
+function moveToLake(angle: typeof defaultAngle, view?: typeof camera) {
+  warning.textContent = ''
+  if (!view && compact.matches) showSettings(false)
+  landRange = null
+  needsRange = true
+  jumpCamera(map, view ?? fitView(angle))
+  saveView()
+  readout.inspect(map)
+}
+lake.onchange = () => moveToLake({ bearing: map.getBearing(), pitch: map.getPitch() })
+window.addEventListener('hashchange', event => {
+  // Closing a profile can resize the map and save the old view over location.hash.
+  const view = parseView(new URL(event.newURL).hash)
+  if (!view) return
+  lake.value = String(sites.indexOf(view.lake))
+  if (terrain.checked !== view.terrain) {
+    terrain.checked = view.terrain
+    applyTerrain()
+  }
+  moveToLake(defaultAngle, view.camera)
+})
+archive.getMetadata().then(meta => {
+  const data = meta as Record<string, unknown> | null
+  if (data?.encoding !== 'terrarium' || data.format !== 'webp' ||
+    data.zoom !== LAKE_ZOOM || data.tileSize !== 512 || typeof data.tiles !== 'number') {
+    throw Error('Unexpected PMTiles metadata')
+  }
+  document.querySelector('#count')!.textContent = '湖底 Z13 · ' + data.tiles + ' 枚'
+}).catch(error => {
+  console.error(error)
+  warning.textContent = '湖底データを読み込めません。接続を確認してください。'
+})

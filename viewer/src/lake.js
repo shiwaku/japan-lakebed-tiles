@@ -186,6 +186,17 @@ function limiter(limit) {
   };
 }
 
+/**
+ * @param {object} [options]
+ * @param {typeof readImage} [options.read]
+ * @param {typeof toPng} [options.encode]
+ * @param {string} [options.base]
+ * @param {string} [options.gsi]
+ * @param {typeof levels} [options.index]
+ * @param {(z:number,x:number,y:number,signal:AbortSignal)=>Promise<Uint8ClampedArray|null>} [options.readArchive]
+ * @param {(mode:string,key:string,lake:Uint8ClampedArray|null,ground:Uint8ClampedArray,depths:Int32Array|null,level:number)=>void} [options.onLake]
+ * @param {(error:unknown)=>void} [options.onError]
+ */
 export function createProtocol({read = readImage, encode = toPng, base = BASE,
     gsi = GSI, index = levels, readArchive, onLake = () => {}, onError = () => {}} = {}) {
   const ground=sharedTiles(32), overlays=sharedTiles(32);
@@ -289,8 +300,9 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   return protocol;
 }
 
-export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院の湖水深・基準水面標高タイルを加工</a> · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>';
+export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">国土地理院（加工）</a> <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">© Mapterhorn</a>';
 
+/** @returns {import('maplibre-gl').RasterDEMSourceSpecification} */
 export function source(mode = 'live') {
   return {type:'raster-dem', encoding:'terrarium', tileSize:512, minzoom:MIN_ZOOM, maxzoom:MAX_DEM_ZOOM,
     tiles:['lakebed://' + mode + '/{z}/{x}/{y}'], attribution};

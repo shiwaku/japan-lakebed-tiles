@@ -1,0 +1,419 @@
+* { box-sizing: border-box }
+:root {
+  color-scheme: light;
+  font: 14px/1.55 system-ui, "Yu Gothic UI", Meiryo, sans-serif;
+  --ink: #123542;
+  --muted: #47646e;
+  --line: #d6e3e5;
+  --accent: #07665f;
+  --soft: #e4f4ef;
+  --water: #066b9e;
+  --pin: #ec671d;
+  --bar: 64px;
+  --edge: 16px;
+  --left: env(safe-area-inset-left);
+  --right: env(safe-area-inset-right);
+  --top: env(safe-area-inset-top);
+  --bottom: env(safe-area-inset-bottom);
+}
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  overscroll-behavior: none;
+}
+[hidden] { display: none !important }
+h1, h2, h3, p { margin: 0 }
+a { color: var(--accent) }
+button, select {
+  min-height: 38px;
+  border: 1px solid #c8dadd;
+  border-radius: 8px;
+  padding: 0 12px;
+  color: inherit;
+  background: white;
+  font: inherit;
+  cursor: pointer;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+button:disabled { opacity: .55; cursor: default }
+button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button:hover:enabled, #sources-close:hover { background: var(--soft) }
+.primary, #toggle[aria-expanded=true] {
+  color: white;
+  background: var(--accent);
+  border-color: transparent;
+}
+.primary:hover:enabled, #toggle[aria-expanded=true]:hover { background: #05524d }
+:focus-visible { outline: 3px solid #0085c5; outline-offset: 2px }
+
+/* The toolbar stays outside both WebGL canvases, even while drawing a profile. */
+.toolbar, .actions, .heading, .switches, label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toolbar {
+  flex: 0 0 var(--bar);
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.toolbar img { border-radius: 10px }
+.toolbar h1 { font-size: 20px; letter-spacing: .04em; white-space: nowrap }
+.coverage {
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+}
+.actions { margin-left: auto }
+#profile-start { width: calc(3em + 50px) }
+main { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e7f0ed }
+#map, #pale { position: absolute; inset: 0 }
+#pale { pointer-events: none; mix-blend-mode: multiply }
+#map .maplibregl-control-container {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+#map .maplibregl-ctrl { pointer-events: auto }
+#map .maplibregl-ctrl-group button { border-radius: 0; padding: 0 }
+#map .maplibregl-ctrl-bottom-right { max-width: calc(100% - 116px) }
+#map .maplibregl-ctrl-attrib {
+  margin: 0;
+  padding: 0 6px;
+  min-height: 24px;
+  max-width: 100%;
+  border: none;
+  border-radius: 5px 0 0;
+  background: #fffffff2;
+  font: 12px/24px system-ui, sans-serif;
+}
+#map .maplibregl-ctrl-attrib-inner {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+#map .maplibregl-ctrl-attrib a { color: #29474d; white-space: nowrap }
+#target, #hint::before {
+  display: inline-block;
+  border-radius: 50%;
+  background: var(--pin);
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px #173742;
+}
+#target {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border-width: 3px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Location, readings and optional display settings. */
+.panel {
+  position: absolute;
+  z-index: 2;
+  top: var(--edge);
+  left: var(--edge);
+  width: min(338px, 50% - var(--edge) - 16px);
+  max-height: calc(100% - var(--edge) - 54px);
+  padding: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #d6e2e794;
+  border-radius: 14px;
+  background: #fffffff7;
+  box-shadow: 0 4px 18px #0d344129;
+}
+.heading { gap: 8px }
+#lake { min-width: 0; flex: 1; font-weight: 650; font-size: 16px; padding-left: 8px }
+.values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.values div + div { padding-left: 10px; border-left: 1px solid var(--line) }
+output {
+  display: block;
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 16px;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#depth { font-size: 20px; color: var(--water) }
+.readout p { margin-top: 8px; font-size: 12px; color: var(--muted) }
+#hint { display: flex; align-items: center; gap: 7px }
+#hint::before { content:""; flex: none; width: 10px; height: 10px; box-sizing: border-box; margin-left: 1px }
+#connection, #pale-warning, #warning { color: #92340b }
+#connection:not([hidden]) ~ p, .readout p:empty { display: none }
+#connection button { min-height: 44px }
+#settings { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px }
+label { justify-content: space-between; cursor: pointer }
+#relief { min-width: 0; width: 63% }
+.switches { justify-content: space-between; flex-wrap: wrap; margin-top: 6px }
+.switches label { gap: 6px; min-height: 34px }
+input { accent-color: var(--accent); margin: 0; width: 17px; height: 17px }
+details { margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px }
+summary { font-size: 14px; font-weight: 650; cursor: pointer; padding: 10px 0 0 }
+.scale-name { margin-top: 10px }
+.scale-name span { color: var(--muted) }
+.ramp { height: 10px; border-radius: 3px; margin: 4px 0 2px }
+.ticks { position: relative; height: 16px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums }
+.ticks span { position: absolute; transform: translateX(-50%) }
+.ticks span:first-child, .ticks span:last-child { transform: none }
+
+.profiling .panel, .profiling #target, .profiling #profile-start .draw,
+body:not(.profiling) #profile-start .back { display: none }
+#profile {
+  z-index: 3;
+  flex: 0 0 clamp(220px, 34dvh, 320px);
+  min-height: 0;
+  background: white;
+  box-shadow: 0 -4px 18px #102f3924;
+  padding: 6px 12px 8px;
+}
+#profile-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 1040px;
+  margin: auto;
+}
+#profile .profile-actions { display: flex; align-items: center; gap: 6px }
+#profile h2 { font-size: 16px; margin: 0 auto 0 0; white-space: nowrap }
+#profile button { min-height: 44px; min-width: 44px; padding: 0 10px }
+#profile #profile-close { font-size: 22px }
+#profile-help {
+  margin: auto;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 0 10px;
+  color: #123944;
+}
+#profile-help::before {
+  content: 'A  ┄┄┄  B';
+  display: block;
+  color: var(--accent);
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+#profile-data:not([hidden]) { display: flex; min-height: 0; flex: 1; flex-direction: column }
+#profile-summary, #profile-reading {
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#profile-reading { color: #103943; font-weight: 650 }
+#profile-graph { position: relative; min-height: 0; flex: 1 }
+#profile-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+#profile-guide {
+  position: absolute;
+  pointer-events: none;
+  width: 2px;
+  background: #cb4220;
+  transform: translateX(-1px);
+}
+.profile-point {
+  display: grid;
+  place-items: center;
+  border: 2px solid white;
+  color: white;
+  background: #b73e21;
+  box-shadow: 0 1px 4px #102f3990;
+  border-radius: 50%;
+  font: bold 14px system-ui;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+}
+.profile-point.cursor, .profile-point.current { background: #123944 }
+.profile-point.cursor { width: 16px; height: 16px }
+
+/* Source details */
+#sources {
+  width: min(580px,100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: #102f39;
+  box-shadow: 0 16px 60px #07283855;
+}
+#sources[open] { display: flex; flex-direction: column }
+#sources::backdrop { background: #08293280 }
+#sources form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 8px 22px;
+  border-bottom: 1px solid var(--line);
+}
+#sources h2 { margin: 0; font-size: 19px }
+#sources-close {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  color: var(--accent);
+  border: 0;
+  border-radius: 50%;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 0;
+}
+#sources-body { overflow: auto; overscroll-behavior: contain; padding: 16px 22px 20px }
+#sources h3 { font-size: 15px; margin: 16px 0 0 }
+#sources p { font-size: 14px; margin: 4px 0 0; line-height: 1.7 }
+#sources a { text-underline-offset: 3px }
+#survey { padding: 12px 14px; background: #eaf5f7; border-radius: 10px }
+#survey h3 { margin: 0; color: #145977 }
+#survey .metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+#survey strong { margin-left: 6px; white-space: nowrap }
+#sources-pale { font-size: 12px; margin-left: 8px; color: var(--muted) }
+#distribution { border-top: 1px solid var(--line); margin-top: 16px }
+#distribution p { font-size: 13px }
+#count { margin-left: 6px; white-space: nowrap }
+
+@media (max-width: 740px), (max-height: 540px) {
+  :root { --bar: 54px; --edge: 8px }
+  .toolbar { padding: 0 10px; gap: 8px }
+  .toolbar img { width: 31px; height: 31px; border-radius: 8px }
+  .toolbar h1 { font-size: 17px }
+  .actions, .heading { gap: 6px }
+  #profile-start { width: calc(3em + 42px) }
+  .wide, .coverage { display: none }
+  button, select, summary, .switches label { min-height: 44px }
+  button { font-size: 13px; padding: 0 9px; gap: 4px }
+  select { font-size: 16px }
+  input { width: 21px; height: 21px }
+  #map .maplibregl-ctrl-group button { width: 44px; height: 44px }
+  #map .maplibregl-ctrl-attrib { font-size: 11px }
+  .panel { padding: 8px 10px; width: min(340px, 50% - 24px) }
+  .values { font-size: 11px; margin-top: 7px }
+  .values div + div { padding-left: 6px }
+  output { font-size: 14px; line-height: 22px }
+  #depth { font-size: 17px }
+  .readout p { font-size: 11px; margin-top: 4px }
+  #settings { margin-top: 8px; padding-top: 8px }
+  .switches, details { margin-top: 2px }
+  summary { padding: 0; line-height: 44px }
+  #sources-body { padding: 14px 16px 18px }
+  #sources form { padding: 4px 6px 4px 16px }
+  #profile { padding-inline: 8px }
+  #profile .profile-actions { gap: 4px }
+  #profile h2 { font-size: 14px }
+  #profile button { padding: 0 7px; font-size: 13px }
+  #profile-summary, #profile-reading { font-size: 12px }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  .panel {
+    width: min(374px, 100% - 70px);
+    max-height: calc(50% - 22px);
+  }
+  #settings {
+    position: fixed;
+    bottom: calc(var(--bottom) + 52px);
+    left: calc(var(--left) + var(--edge));
+    width: min(374px, 100% - var(--left) - var(--right) - 16px);
+    max-height: calc((100dvh - var(--top) - var(--bottom) - var(--bar)) / 2 - 68px);
+    background: #fffffff7;
+    padding: 10px 14px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px #102f3926;
+  }
+}
+@media (max-width: 370px), (max-width: 665px) and (orientation: landscape) {
+  .panel { padding: 7px }
+  .values div + div { padding-left: 4px }
+  .values { font-size: 10px }
+  output { font-size: 12px; white-space: normal }
+  #depth { font-size: 14px }
+  #toggle svg { display: none }
+  #profile-start { width: calc(3em + 38px) }
+  .toolbar { gap: 5px; padding: 0 7px }
+  .toolbar button { padding: 0 7px }
+  #settings label:not(.switches label) { flex-wrap: wrap; gap: 4px }
+  #relief { flex: 1; min-width: 94px }
+}
+@media (max-height: 500px) {
+  #profile { flex-basis: max(142px, 40dvh); padding: 3px 8px }
+  #profile-inner { display: grid; grid-template-columns: 132px 1fr; gap: 8px }
+  #profile .profile-actions { align-content: center; justify-content: center; flex-wrap: wrap; gap: 3px }
+  #profile h2 { width: 100%; text-align: center; font-size: 13px }
+  #profile button { width: 62px; font-size: 12px; padding: 0 }
+  #profile-help::before { display: none }
+  #profile-summary, #profile-reading { font-size: 11px }
+  .profiling #map .maplibregl-ctrl-group { display: flex }
+}
+
+/* Leave a full row for each setting when a phone is held sideways. */
+@media (max-height: 370px) and (orientation: landscape) {
+  .panel:has(#settings:not([hidden])) {
+    max-height: calc(100% - 48px);
+    padding-block: 6px;
+  }
+  .panel:has(#settings:not([hidden])) .readout { display: none }
+  #settings { margin-top: 5px; padding-top: 5px }
+}
+
+/* Use the spare toolbar space when the graph leaves only a thin strip of map. */
+@media (min-width: 500px) and (max-height: 500px) {
+  .profiling #map .maplibregl-ctrl-top-right {
+    position: fixed;
+    top: calc(var(--top) + 5px);
+    left: calc((100% + var(--left) - var(--right)) / 2 - 24px);
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .profiling #map .maplibregl-ctrl-group { margin: 0 }
+}

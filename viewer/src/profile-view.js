@@ -1,3 +1,4 @@
+import maplibregl from 'maplibre-gl';
 import {sampleLine,summarize,profileCSV} from './profile.js';
 import {drawProfile,metres,summaryText} from './profile-chart.js';
 
@@ -24,9 +25,6 @@ export function mountProfile(map,readTile) {
   const canvas=el('canvas'), start=el('start'), help=el('help');
   const points=[], markers=[];
   let request,rows,stats,plot,cursor,index;
-
-  // Stack beneath MapLibre's navigation buttons at both desktop and touch sizes.
-  map.addControl({onAdd:()=>start, onRemove:()=>start.remove()},'top-right');
 
   map.once('load',()=>{
     map.addSource('transect',{type:'geojson',data:empty});
@@ -55,6 +53,7 @@ export function mountProfile(map,readTile) {
     if(dock.hidden) return;
     reset();
     dock.hidden=true;
+    start.setAttribute('aria-expanded','false');
     document.body.classList.remove('profiling');
     map.getCanvas().style.cursor='';
     map.resize();
@@ -62,7 +61,9 @@ export function mountProfile(map,readTile) {
   }
 
   start.onclick=()=>{
+    if(!dock.hidden) return close();
     reset();
+    start.setAttribute('aria-expanded','true');
     dock.hidden=false;
     document.body.classList.add('profiling');
     map.resize();

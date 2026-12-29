@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProtocol,height,shrink,source,alignTerrain,MIN_ZOOM} from '../web/lake.js';
-import {gridZoom} from '../web/ranges.js';
+import {createProtocol,height,shrink,source,alignTerrain,MIN_ZOOM} from '../viewer/src/lake.js';
+import {gridZoom} from '../viewer/src/ranges.js';
 
 const blank=()=>new Uint8ClampedArray(512*512*4);
 function set(a,x,y,metres) {

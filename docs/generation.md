@@ -11,7 +11,7 @@ python build_levels.py --archive web/japan-lakebed-tiles.pmtiles
 
 Windows で Python が `UNSAFE_LEGACY_RENEGOTIATION_DISABLED` を返す場合、そのホストの取得だけを Windows 標準の `curl.exe` に切り替える。証明書の検証は有効のまま。湖沼一覧の取得に失敗した場合は[国土地理院の別の配信元](https://web2.gsi.go.jp/kankyochiri/lakedatalist.html)も試す。
 
-最後のコマンドは地図の水深復元に使う `web/levels.js` を更新する。別ファイルに保存する場合は `--out work/levels.js` のように既存ディレクトリを指定する。`npm.cmd start` で起動し、[生成版を表示](http://127.0.0.1:8765/?generated)する。通常の `/` は R2 の公開版を参照する。
+最後のコマンドは地図の水深復元に使う `viewer/src/levels.js` を更新する。別ファイルに保存する場合は `--out work/levels.js` のように既存ディレクトリを指定する。`npm.cmd start` で起動し、[生成版を表示](http://127.0.0.1:8765/?generated)する。通常の `/` は R2 の公開版を参照する。
 
 アーカイブの出力は `web/japan-lakebed-tiles.pmtiles`。入力キャッシュは `data/gsi/{レイヤー名}/14/{x}/{y}.png`。取得は直列でリクエスト間隔は最低 0.25 秒。途中で中断した場合も同じコマンドで再開できる。探索の件数は最初から数え直し、保存済みの画像を再利用する。更新時に再取得する場合は別の `--cache` を指定する。既存のアーカイブは上書きしない。
 
@@ -49,7 +49,7 @@ python build_bounds.py
 python prepare.py
 ```
 
-`build_bounds.py` は公開版の PMTiles をメモリに読み、`docs/lakes.csv` の確認点から有効画素を隣接 8 方向にたどって、67 湖沼の外縁を `docs/lake-bounds.csv` に保存する。手元のアーカイブを使う場合は `--archive web/japan-lakebed-tiles.pmtiles` を指定する。続けて `prepare.py` を実行すると `web/lakes.js` に反映される。アーカイブか確認点を更新したときに実行し、両方の差分をコミットする。
+`build_bounds.py` は公開版の PMTiles をメモリに読み、`docs/lakes.csv` の確認点から有効画素を隣接 8 方向にたどって、67 湖沼の外縁を `docs/lake-bounds.csv` に保存する。手元のアーカイブを使う場合は `--archive web/japan-lakebed-tiles.pmtiles` を指定する。続けて `prepare.py` を実行すると `viewer/src/lakes.js` に反映される。アーカイブか確認点を更新したときに実行し、両方の差分をコミットする。
 
 水面がつながっている湖沼は、最も狭い箇所の区切り線（`CUTS`）で分ける。対象はクッチャロ湖の大沼と小沼、北海道の大沼と小沼、水月湖と菅湖、水月湖と三方湖。確認点が欠測の場合や、別の湖沼の確認点に到達した場合は中断する。確認点とつながらない孤立水域は範囲に含まない。例外は北潟湖の橋より下流側と、精進湖の南にある同じ基準水面の水域で、`PARTS` に起点を加えて範囲に含める。実行結果に表示する画素面積は公表値との照合用。
 
@@ -64,14 +64,16 @@ python verify.py --lakes docs/lakes.csv --footprints output/coverage.geojson
 ## テスト
 
 ```powershell
-python prepare.py
+npm.cmd ci --ignore-scripts
+npm.cmd run build
 python -m unittest -v
 npm.cmd test
+npm.cmd run test:browser
 python tests/compare.py
 python benchmark.py
 ```
 
-`compare.py` は合成した PMTiles を一時サーバーから JavaScript で読み出し、動的変換結果と全画素を比較する。`benchmark.py` は同じ合成入力を繰り返すため、アーカイブ内の重複排除が効く。全国分の容量推計には使えない。
+`test:browser` は Chrome を使って画面の配置、タッチ操作、キーボード操作、オフライン起動を検査する。`compare.py` は合成した PMTiles を一時サーバーから JavaScript で読み出し、動的変換結果と全画素を比較する。`benchmark.py` は同じ合成入力を繰り返すため、アーカイブ内の重複排除が効く。全国分の容量推計には使えない。
 
 テスト用の一時ファイルは自動で片付ける。通常のテストに地理院や R2 への接続は不要。ブラウザ用パッケージを新たに取得するときは npm レジストリへの接続が必要。
 
