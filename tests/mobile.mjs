@@ -320,6 +320,7 @@ try {
 
   // A fresh load must not contact a disabled data provider, even for metadata
   // or the terrain beneath the second (annotation) map.
+  await page.setViewportSize({width:800,height:600});
   const requests=[];
   page.on('request',r=>{
     if (r.url().startsWith(BASE+'/')) requests.push('ground');
@@ -329,8 +330,16 @@ try {
     const active=ground || lakebed;
     const mode=ground ? (lakebed?'static':'base') : (lakebed?'lake':null);
     const selection=ground ? (lakebed?'':'&layers=ground') : (lakebed?'&layers=lake':'&layers=none');
-    await page.waitForFunction(()=>window.maps?.map?.getSource('transect') &&
-      window.maps.map.loaded() && window.maps.pale?.loaded());
+    console.log('Checking layers',selection || 'both');
+    // External label requests are intentionally aborted. Wait for both styles
+    // and the current terrain sample, independently of unrelated vector tiles.
+    await page.waitForFunction(active=>{
+      const {map,pale}=window.maps ?? {};
+      if (!map?.getSource('transect') || !pale?.getSource('v')) return false;
+      if (!active) return !map.getTerrain() && !pale.getTerrain();
+      return [map,pale].every(m=>m.getSource('dem')?.tiles?.length) &&
+        document.querySelector('#status').textContent.startsWith('測定点　');
+    },active);
     assert.equal(new URL(page.url()).hash,hash+selection);
     assert.equal(await page.locator('#ground').isChecked(),ground);
     assert.equal(await page.locator('#lakebed').isChecked(),lakebed);
