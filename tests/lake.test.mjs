@@ -142,13 +142,13 @@ test('separate land, depth and lake elevation tints preserve terrain including z
   const depths=depthsFromBed(tile,[0,10000,2,200]);
   assert.deepEqual([...depths.slice(0,5)],[10000,20000,200,0,0]);
   const tint=hypsometry(land,tile,depths,'depth',13,3109);
-  assert.deepEqual([...tint.slice(8,12)],[162,241,230,255]);
+  assert.deepEqual([...tint.slice(8,12)],[147,223,239,255]);
   assert.deepEqual([...tint.slice(12,16)],[83,194,242,255]);
   const landOnly=hypsometry(land,null,null,'depth',13,3109);
   assert.deepEqual(tint.slice(16,20),landOnly.slice(16,20));
   assert.notDeepEqual(tint.slice(0,4),tint.slice(4,8));
   const alt=hypsometry(land,tile,depths,'elevation',13,3109);
-  assert.deepEqual([...alt.slice(0,4)],[37,154,206,255]);
+  assert.deepEqual([...alt.slice(0,4)],[27,108,178,255]);
   assert.deepEqual(alt.slice(0,4),alt.slice(8,12));
   assert.deepEqual(tile,original);
   assert.equal(landOnly[23],0);
@@ -220,7 +220,7 @@ test('jumps release the terrain elevation that MapLibre eases leave frozen',()=>
   assert.deepEqual(calls,['stop',view,false]);
 });
 
-test('Mapterhorn matches chuo-shinkansen-3d shading at the edges and center',()=>{
+test('Mapterhorn uses the national ramp and four lights at the edges and center',()=>{
   const land=base();
   for (let i=0;i<512*512;i++) {
     const h=100+3*(i%512)+2*(i>>9);
@@ -229,10 +229,9 @@ test('Mapterhorn matches chuo-shinkansen-3d shading at the edges and center',()=
   const original=land.slice();
   const result=hypsometry(land,null,null,'depth',13,3109);
   const pixel=i=>[...result.subarray(i*4,i*4+4)];
-  // Reference shadeTerrarium on the same east- and south-facing gradient.
-  assert.deepEqual(pixel(0),[180,235,111,255]);
-  assert.deepEqual(pixel(256*513),[214,170,103,255]);
-  assert.deepEqual(pixel(512*512-1),[255,203,105,255]);
+  assert.deepEqual(pixel(0),[188,216,137,255]);
+  assert.deepEqual(pixel(256*513),[199,170,120,255]);
+  assert.deepEqual(pixel(512*512-1),[227,190,121,255]);
   assert.deepEqual(land,original);
 });
 

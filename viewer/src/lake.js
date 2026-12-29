@@ -1,5 +1,6 @@
 import {levels} from './levels.js';
 import {depthsFromBed, hypsometry} from './colors.js';
+import {lakeLighting} from './relief.js';
 // Geospatial Information Authority of Japan, signed centimetres (0x800000 = NA).
 export function cm(bytes, i) {
   const n = bytes[i] * 65536 + bytes[i + 1] * 256 + bytes[i + 2];
@@ -114,7 +115,7 @@ export function shrink(out, {lake,depths}, delta, dx, dy) {
 
 
 // Select the child's footprint in the original parent tile. Copy complete
-// numeric pixels (RGBA or signed centimetres), never interpolate RGB channels.
+// 32-bit samples (RGBA, signed centimetres or float lighting) without interpolation.
 function childPixels(bytes, delta, x, y) {
   if (!bytes || !delta) return bytes;
   const size=512>>delta;
@@ -298,8 +299,15 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const lake=childPixels(overlay?.lake || null,delta,+x,+y);
     const depths=childPixels(overlay?.depths || null,delta,+x,+y);
     onLake(mode,key,lake,land,depths,level);
+    // Shade once on the source grid, before cropping Z14–16 children. Adjacent
+    // children then see the same slopes on either side of their shared edge.
+    let bedLight=null;
+    if (metric && overlay?.lake) {
+      overlay.light ??= lakeLighting(overlay.lake,lakeLevel,py);
+      bedLight=childPixels(overlay.light,delta,+x,+y);
+    }
     const data=await encode(metric
-      ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,lakeLevel,relief)
+      ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,lakeLevel,relief,bedLight)
       : land ? merge(land,lake) : lakeMesh(depths));
     signal.throwIfAborted();
     return {data};
