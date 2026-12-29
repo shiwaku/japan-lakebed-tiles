@@ -133,7 +133,7 @@ function fitView({bearing,pitch}) {
   try {
     const box=selector=>document.querySelector(selector).getBoundingClientRect();
     areas=freeAreas({panel:box('.panel'),buttons:box('#map .maplibregl-ctrl-top-right'),
-      footer:box('#map .maplibregl-ctrl-scale')},width,height);
+      footer:box('#map .maplibregl-ctrl-bottom-right')},width,height);
   } catch(error) {
     if (!(error instanceof RangeError)) throw error;
     console.error(error);

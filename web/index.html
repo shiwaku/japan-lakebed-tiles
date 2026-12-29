@@ -146,9 +146,9 @@ select,#relief{min-height:44px;min-width:0;font-size:16px}
 #status{font-size:11px;margin:3px 0 0}
 #settings{
   display:none;
-  bottom:calc(var(--bottom) + 54px);
+  bottom:calc(var(--bottom) + 88px);
   width:min(374px,100% - var(--left) - var(--right) - 16px);
-  max-height:calc(50dvh - var(--bottom) - 70px);
+  max-height:calc(50dvh - var(--bottom) - 104px);
   padding:6px 12px 10px;
 }
 .panel.expanded #settings{display:block}
@@ -183,14 +183,17 @@ summary{line-height:44px;font-size:14px}
 </style>
 <style>
 #map .maplibregl-ctrl-bottom-right{
-  display:flex;align-items:center;bottom:4px;right:4px;background:white;
-  border-radius:9px;box-shadow:0 2px 8px #102f3926;max-width:calc(100% - 116px)
+  display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:calc(100% - 116px)
 }
-#map .maplibregl-ctrl-attrib{background:none;font:12px/1.4 system-ui,sans-serif;padding:0 9px;text-align:center}
+#map .maplibregl-ctrl-attrib{
+  margin:0;padding:0 6px;min-height:24px;max-width:100%;border:0;border-radius:5px 0 0;
+  background:#fffffff2;font:12px/24px system-ui,sans-serif
+}
+#map .maplibregl-ctrl-attrib-inner{display:flex;justify-content:flex-end;flex-wrap:wrap;column-gap:8px}
 #map .maplibregl-ctrl-attrib a{color:#29474d;white-space:nowrap}
 body > #sources-open{display:none}
-#sources-open{order:1;display:flex;align-items:center;gap:5px;margin:0;padding:0 10px;
-  min-height:36px;flex:none;border:0;border-radius:8px;color:#08665d;background:#e3f3ee;
+#sources-open{order:-1;display:flex;align-items:center;gap:5px;margin:0 10px 0 0;padding:0 10px;
+  min-height:36px;flex:none;border:0;border-radius:8px;color:#08665d;background:white;box-shadow:0 2px 8px #102f3933;
   font:650 13px system-ui,sans-serif;cursor:pointer}
 #sources-open:hover,#sources-close:hover{background:#ccece2}
 #sources{width:min(580px,100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
@@ -217,17 +220,12 @@ body > #sources-open{display:none}
 #count{margin-left:6px;white-space:nowrap}
 @media(max-width:620px),(max-height:540px) and (max-width:1024px){
   #sources-open{min-height:44px;font-size:12px;padding:0 7px}
-  #map .maplibregl-ctrl-attrib{font-size:11px;padding:0 5px}
+  #map .maplibregl-ctrl-attrib{font-size:11px}
   #sources-body{padding:14px 16px 18px}
   #sources form{padding:4px 6px 4px 16px}
 }
-@media(max-width:380px){
-  #sources-open svg{display:none}
-  #sources-open{padding:0 4px}
-  #map .maplibregl-ctrl-attrib{font-size:10px;padding:0 3px}
-}
-@media(max-height:380px) and (orientation:landscape){
-  .profiling #map .maplibregl-ctrl-bottom-right{right:64px}
+@media(max-height:420px) and (orientation:landscape){
+  .profiling #map .maplibregl-ctrl-bottom-right{right:60px;max-width:calc(100% - 176px)}
 }
 </style>
 <div id="map"></div><div id="pale" aria-hidden="true"></div><div id="target"></div>

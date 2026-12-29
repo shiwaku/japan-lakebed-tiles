@@ -92,15 +92,28 @@ try {
   async function checkSources({keyboard=false, year='1966年', pale='オン'}={}) {
     const before = page.url();
     assert.match(await credits.innerText(), /国土地理院（加工）\s*© Mapterhorn/);
-    const clear = await page.evaluate(() => {
+    const layout = await page.evaluate(() => {
       const bounds = selector => document.querySelector(selector).getBoundingClientRect();
       const bar = bounds('#map .maplibregl-ctrl-bottom-right');
       const nav = bounds('#map .maplibregl-ctrl-group');
-      return bar.left >= bounds('#map .maplibregl-ctrl-scale').right &&
-        bar.right <= innerWidth && bar.bottom <= bounds('#map').bottom &&
-        (bar.top >= nav.bottom || bar.right <= nav.left);
+      const control = bounds('#sources-open');
+      const credit = bounds('#map .maplibregl-ctrl-attrib');
+      const links = [...document.querySelectorAll('#map .maplibregl-ctrl-attrib a')];
+      const clickable = element => {
+        const {left,right,top,bottom} = element.getBoundingClientRect();
+        return [left+2,(left+right)/2,right-2].every(x =>
+          element.contains(document.elementFromPoint(x,(top+bottom)/2)));
+      };
+      return {
+        scale: bar.left >= bounds('#map .maplibregl-ctrl-scale').right,
+        visible: bar.right <= innerWidth && bar.bottom <= bounds('#map').bottom,
+        navigation: bar.top >= nav.bottom || bar.right <= nav.left,
+        separated: credit.top - control.bottom >= 8,
+        links: links.length === 2 && links.every(clickable),
+        button: clickable(document.querySelector('#sources-open'))
+      };
     });
-    assert.ok(clear, 'Credits must not cover the scale or navigation buttons');
+    assert.ok(Object.values(layout).every(Boolean), JSON.stringify({viewport:page.viewportSize(),layout}));
     if (keyboard) await sourceButton.press('Enter');
     else await sourceButton.tap();
     await sources.waitFor();
@@ -135,7 +148,8 @@ try {
       const clear = box => box.right < innerWidth/2 || box.bottom < innerHeight/2 || box.top > innerHeight/2;
       return {
         center:clear(panel) && clear(settings),
-        attribution:panel.bottom <= footer.top && (!separate || settings.bottom <= footer.top),
+        attribution:(panel.right <= footer.left || panel.bottom <= footer.top) &&
+          (!separate || settings.bottom <= footer.top),
         controls:panel.right <= nav.left,
         profile:start.top >= nav.bottom && start.left >= panel.right &&
           start.bottom <= footer.top &&
@@ -218,6 +232,14 @@ try {
   assert.ok(await page.locator('#relief').isVisible());
   assert.equal(await page.locator('#toggle').isVisible(), false);
   await checkSources({keyboard:true});
+
+  // Shared view from the attribution overlap report.
+  const reported = '#12.502/39.7121744/140.6475438/-15/44';
+  await open(reported);
+  await page.waitForFunction(value => location.hash === value, reported);
+  await checkSources({keyboard:true});
+  await open(hash);
+  await page.waitForFunction(value => location.hash === value, hash);
 
   await context.setOffline(true);
   await page.waitForSelector('#connection button');
