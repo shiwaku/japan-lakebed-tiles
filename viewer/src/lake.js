@@ -235,13 +235,13 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     }
     return out;
   }
-  async function terrain(z,x,y,signal) {
+  async function terrain(z,x,y,signal,minZoom=MIN_ZOOM) {
     const key=[z,x,y].join('/');
     const data=await ground(key,signal,s=>read(base+'/'+key+'.webp',512,s));
     if(data) return {land:data,level:z};
-    if(z<=LAKE_ZOOM) throw Error('背景の標高を取得できません '+key);
+    if(z<=minZoom) throw Error('背景の標高を取得できません '+key);
     // Only a missing tile (204/404) falls back. Keep the actual source zoom.
-    const parent=await terrain(z-1,x>>1,y>>1,signal);
+    const parent=await terrain(z-1,x>>1,y>>1,signal,minZoom);
     return {land:childPixels(parent.land,1,x,y),level:parent.level};
   }
   function water(mode,z,x,y,signal) {
@@ -292,7 +292,8 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   // lake request must not silently turn into a land-only measurement.
   protocol.profileTile=async (mode,x,y,signal)=>{
     const [{land},overlay]=await Promise.all([
-      terrain(LAKE_ZOOM,x,y,signal),
+      // Profiles require the native Z13 samples, even over missing terrain.
+      terrain(LAKE_ZOOM,x,y,signal,LAKE_ZOOM),
       mode==='base' ? null : water(mode,LAKE_ZOOM,x,y,signal)
     ]);
     return {land,...overlay};
@@ -330,8 +331,15 @@ export function alignTerrain(map) {
   }
 }
 
-// In 5.24 an ease (zoom buttons, compass, terrain switch) leaves the center
-// elevation frozen. Release it, or a jump to another lake keeps a stale height.
+// In 5.24 an ease can leave the center elevation frozen. At the end of a
+// pan or zoom allow newly loaded terrain to meet the marker at map.getCenter().
+export function releaseElevation(map) {
+  if (!map._elevationFreeze) return;
+  map._elevationFreeze=false;
+  map.triggerRepaint();
+}
+
+// A jump can also interrupt a running ease.
 export function jumpCamera(map, view) {
   map.stop();
   map._elevationFreeze=false;

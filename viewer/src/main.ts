@@ -8,7 +8,7 @@ import { archiveUrl, baseUrl } from './config.js'
 import { sites } from './lakes.js'
 import {
   decodeImage, createProtocol, source, attribution, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM,
-  alignTerrain, jumpCamera, updateSources,
+  alignTerrain, jumpCamera, releaseElevation, updateSources,
 } from './lake.js'
 import { mountPale } from './names.js'
 import { mountProfile } from './profile-view.js'
@@ -115,6 +115,7 @@ function style(): StyleSpecification {
 }
 
 const defaultAngle = { bearing: -15, pitch: 44 }
+const centered = { left: 0, right: 0, top: 0, bottom: 0 }
 function fitView({ bearing, pitch }: typeof defaultAngle) {
   const { clientWidth: width, clientHeight: height } = container
   const lake = currentLake()
@@ -135,14 +136,14 @@ function fitView({ bearing, pitch }: typeof defaultAngle) {
   } catch (error) {
     if (!(error instanceof RangeError)) throw error
     small()
-    return { bearing, pitch, center: lake.center, zoom: LAKE_ZOOM }
+    return { bearing, pitch, center: lake.center, zoom: LAKE_ZOOM, padding: centered }
   }
-  const { center, zoom, fits } = fitBest({
-    bounds: lake.bounds, width, height, areas, bearing, pitch,
+  const { center, zoom, padding, fits } = fitBest({
+    center: lake.center, bounds: lake.bounds, width, height, areas, bearing, pitch,
     maxDepth: terrain.checked ? lake.maxDepth : 0, minZoom: MIN_ZOOM,
   })
   if (!fits) small()
-  return { center, zoom, bearing, pitch }
+  return { center, zoom, bearing, pitch, padding }
 }
 
 const camera = initial?.camera
@@ -163,8 +164,54 @@ mountPale(map, maplibregl, style).then(reset => { resetPale = reset }).catch(err
 })
 mountProfile(map, (x: number, y: number, signal: AbortSignal) => protocol.profileTile('static', x, y, signal))
 
+const target = document.querySelector<HTMLElement>('#target')!
+const panel = document.querySelector<HTMLElement>('.panel')!
+let fit: { width: number; height: number; padding: typeof centered } | undefined
+let applied = centered
+
+// Match the marker to the geographic center, including the camera's padding.
+function positionTarget(padding: typeof centered) {
+  applied = padding
+  target.style.left = `calc(50% + ${(padding.left - padding.right) / 2}px)`
+  target.style.top = `calc(50% + ${(padding.top - padding.bottom) / 2}px)`
+}
+
+function frameLake(angle: typeof defaultAngle, view?: typeof camera) {
+  const next = view ? { ...view, padding: centered } : fitView(angle)
+  fit = view ? undefined : {
+    width: container.clientWidth, height: container.clientHeight, padding: next.padding,
+  }
+  positionTarget(next.padding)
+  jumpCamera(map, next)
+}
+
+// A portrait settings sheet can cover a marker placed below the panel. Move
+// the marker and both maps together, without changing the measured location.
+function keepTargetVisible() {
+  if (!fit) return
+  let padding = centered
+  const rect = container.getBoundingClientRect()
+  if (container.clientWidth === fit.width && container.clientHeight === fit.height) {
+    const { left, right, top, bottom } = fit.padding
+    const x = rect.left + (rect.width + left - right) / 2
+    const y = rect.top + (rect.height + top - bottom) / 2
+    const covered = [panel, settings].some(element => {
+      const box = element.getBoundingClientRect()
+      return x > box.left - 10 && x < box.right + 10 && y > box.top - 10 && y < box.bottom + 10
+    })
+    if (!covered) padding = fit.padding
+  }
+  if (padding === applied) return
+  positionTarget(padding)
+  map.setPadding(padding)
+}
+const controls = new ResizeObserver(keepTargetVisible)
+controls.observe(panel)
+controls.observe(settings)
+map.on('resize', keepTargetVisible)
+
 // Fit after all controls are mounted. A shared camera must never be re-fitted.
-if (!camera) jumpCamera(map, fitView(defaultAngle))
+if (!camera) frameLake(defaultAngle)
 map.on('move', () => readout.inspect(map))
 function saveView() {
   const hash = viewHash({
@@ -173,7 +220,11 @@ function saveView() {
   }, currentLake(), terrain.checked)
   if (location.hash !== hash) history.replaceState(history.state, '', hash)
 }
-map.on('moveend', () => { needsRange = true; saveView() })
+map.on('moveend', () => {
+  releaseElevation(map)
+  needsRange = true
+  saveView()
+})
 saveView()
 map.on('resize', () => { needsRange = true })
 // Wait until both camera and DEM settle. Recoloring itself fires another idle event.
@@ -203,14 +254,20 @@ terrain.onchange = () => {
 
 function moveToLake(angle: typeof defaultAngle, view?: typeof camera) {
   warning.textContent = ''
+  readout.refit.hidden = true
   if (!view && compact.matches) showSettings(false)
   landRange = null
   needsRange = true
-  jumpCamera(map, view ?? fitView(angle))
+  frameLake(angle, view)
   saveView()
   readout.inspect(map)
 }
-lake.onchange = () => moveToLake({ bearing: map.getBearing(), pitch: map.getPitch() })
+const selectLake = () => moveToLake({ bearing: map.getBearing(), pitch: map.getPitch() })
+lake.onchange = selectLake
+readout.refit.onclick = () => {
+  selectLake()
+  map.getCanvas().focus({ preventScroll: true })
+}
 window.addEventListener('hashchange', event => {
   // Closing a profile can resize the map and save the old view over location.hash.
   const view = parseView(new URL(event.newURL).hash)

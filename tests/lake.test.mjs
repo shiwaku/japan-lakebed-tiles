@@ -3,7 +3,7 @@ import {lakeRange,stretch,visibleRanges} from '../viewer/src/ranges.js';
 import {sites} from '../viewer/src/lakes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, jumpCamera, updateSources} from '../viewer/src/lake.js';
+import {createProtocol, convert, cm, height, merge, place, source, alignTerrain, jumpCamera, releaseElevation, updateSources} from '../viewer/src/lake.js';
 
 import {depthsFromBed,hypsometry} from '../viewer/src/colors.js';
 
@@ -163,6 +163,15 @@ test('pitched terrain keeps one level per zoom down to the Z9 overview and palet
   assert.deepEqual(touched,['tint']);
 });
 
+test('a finished pan resumes the terrain under the marker and repaints only once',()=>{
+  let frames=0;
+  const map={_elevationFreeze:true,triggerRepaint(){frames++;}};
+  releaseElevation(map);
+  assert.equal(map._elevationFreeze,false);
+  releaseElevation(map);
+  assert.equal(frames,1);
+});
+
 test('jumps release the terrain elevation that MapLibre eases leave frozen',()=>{
   const calls=[];
   const map={_elevationFreeze:true,stop(){calls.push('stop');this._elevationFreeze=true;},
@@ -281,6 +290,40 @@ test('a missing Z16 and Z15 use the correct Z14 quadrant, preserving live depth'
   assert.deepEqual(observed,[50,500,14]);
   assert.equal(height(data,0),15);
   assert.equal(height(data,4*7),15);
+});
+
+test('an absent coastal Z13 background falls back on the map but not in profiles',async()=>{
+  const attempts=[], parent=base();
+  set(parent,4*(256+512*256),0x800000+8*256);
+  let level;
+  const handler=createProtocol({
+    read:async url=>{
+      const path=url.split('/').slice(-3).join('/');
+      attempts.push(path);
+      return path==='12/3601/1597.webp' ? parent : null;
+    },
+    readArchive:async()=>null,encode:a=>a,
+    onLake:(_mode,_key,_lake,_land,_depths,z)=>{level=z;}
+  });
+  const {data}=await handler({url:'lakebed://static/13/7203/3195'},new AbortController());
+  assert.deepEqual(attempts,['13/7203/3195.webp','12/3601/1597.webp']);
+  assert.equal(level,12);
+  assert.equal(height(data,0),8);
+  await assert.rejects(handler.profileTile('static',7203,3195,new AbortController().signal),/13\/7203\/3195/);
+});
+
+test('terrain fallback stops at Z9 and does not hide network errors',async()=>{
+  const attempts=[];
+  const handler=createProtocol({read:async url=>{
+    attempts.push(url.split('/').at(-3));
+    if (url.endsWith('/1.webp')) throw Error('HTTP 503');
+    return null;
+  }});
+  const request=y=>handler({url:'lakebed://base/11/0/'+y},new AbortController());
+  await assert.rejects(request(1),/HTTP 503/);
+  assert.deepEqual(attempts,['11']);
+  await assert.rejects(request(0),/9\/0\/0/);
+  assert.deepEqual(attempts,['11','11','10','9']);
 });
 
 test('camera hashes restore all lake centers and orientation; name links leave the camera to the fit',()=>{

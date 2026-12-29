@@ -13,7 +13,9 @@ export function createReadout() {
   const depth = document.querySelector('#depth')!
   const bed = document.querySelector('#height')!
   const base = document.querySelector('#baseHeight')!
+  const values = document.querySelector('.values')!
   const hint = document.querySelector('#hint')!
+  const refit = document.querySelector<HTMLButtonElement>('#refit')!
   const status = document.querySelector('#status')!
   const tiles = new Map<string, Tile>()
   let centerKey: string
@@ -45,13 +47,15 @@ export function createReadout() {
     bed.textContent = h === null ? '—' : h.toFixed(2) + ' m'
     base.textContent = land === null ? '—' : land.toFixed(2) + ' m'
 
-    const message = !tile ? '中心点の地形を読み込んでいます'
-      : h === null ? '湖底データなし。中央の点を湖に合わせてください'
-      : '地図を動かして中央の点で水深を確認'
+    values.classList.toggle('averaged', h !== null && z < LAKE_ZOOM)
+    refit.hidden = !tile || h !== null
+    const message = !tile ? '測定点の地形を読み込んでいます'
+      : h === null ? '湖底データなし'
+      : '地図を動かして、点を調べたい場所へ'
     if (hint.textContent !== message) hint.textContent = message
     const label = h === null ? '湖底データなし' : '湖底 Z13' + (z < LAKE_ZOOM ? ' を縮小' : '')
-    status.textContent = tile ? '中心点　Mapterhorn Z' + tile.level + ' ／ ' + label : message
+    status.textContent = tile ? '測定点　Mapterhorn Z' + tile.level + ' ／ ' + label : message
   }
 
-  return { tiles, remember, inspect }
+  return { tiles, remember, inspect, refit }
 }
