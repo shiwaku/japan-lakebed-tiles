@@ -43,7 +43,7 @@ export function visibleRanges(map, tiles, metric, includeWater) {
     const lake=tile.lake?.[i+3]===255;
     if(lake && !includeWater) continue;
     const data=lake ? tile.lake : tile.ground;
-    if (data[i+3]!==255) continue;
+    if (data?.[i+3]!==255) continue;
     const height=data[i]*256+data[i+1]+data[i+2]/256-32768;
     if (!lake) {
       if(height>0) land.push(height);

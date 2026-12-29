@@ -47,6 +47,22 @@ test('profiles cross a Z13 tile boundary, reuse map pixels and preserve negative
   assert.match(csv.at(-1),/,-174\.40,423\.40$/);
 });
 
+test('lake-only profiles leave gaps off the lake and report absolute elevations',async()=>{
+  const reader=createProtocol({
+    read:async()=>assert.fail('unexpected Mapterhorn request'),
+    readArchive:async(z,x)=>x===7297 ? filled(-174.4) : null
+  });
+  const rows=await sampleLine(start,end,(...args)=>reader.profileTile('lake',...args),signal());
+  assert.equal(rows[0].elevation,null);
+  assert.equal(rows[0].depth,null);
+  assert.equal(rows.at(-1).depth,423.4);
+  assert.ok(Math.abs(rows.at(-1).elevation+174.4)<.002);
+  assert.equal(summarize(rows).delta,0);
+  const csv=profileCSV(rows).split('\r\n');
+  assert.match(csv[1],/,,$/);
+  assert.match(csv.at(-1),/,-174\.40,423\.40$/);
+});
+
 test('live water at zero depth, terrain only, missing data and unknown water level stay distinct',async()=>{
   const land=filled(12);
   const reader=createProtocol({read:async url=>{

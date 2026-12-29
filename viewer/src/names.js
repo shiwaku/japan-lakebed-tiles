@@ -33,7 +33,7 @@ export async function mountPale(map,lib,terrainStyle) {
   }
   function style() {
     const {sources,terrain}=terrainStyle();
-    return {...pale,sources:{...pale.sources,dem:sources.dem},...(terrain?{terrain}:{})};
+    return {...pale,sources:{...pale.sources,...(sources.dem?{dem:sources.dem}:{})},...(terrain?{terrain}:{})};
   }
   const camera=()=>({center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),
     bearing:map.getBearing(),roll:map.getRoll(),padding:map.getPadding(),elevation:map.getCenterElevation()});
@@ -49,8 +49,11 @@ export async function mountPale(map,lib,terrainStyle) {
   let needsSync=true;
   map.on('move',()=>{needsSync=true});
   map.on('resize',()=>{overlay.resize();needsSync=true});
+  let ready=false, pending;
   overlay.once('style.load',()=>{
-    alignTerrain(overlay);
+    ready=true;
+    if (pending) updateSources(overlay,pending,'mode');
+    else alignTerrain(overlay);
     overlay.jumpTo(camera());
     map.on('render',()=>{
       // DEM loads can change the main map's center elevation without a move.
@@ -60,5 +63,10 @@ export async function mountPale(map,lib,terrainStyle) {
     });
   });
   map.on('remove',()=>overlay.remove());
-  return view=>{updateSources(overlay,view,'terrain');needsSync=true};
+  return (view,changed)=>{
+    const next={sources:{dem:view.sources.dem},terrain:view.terrain};
+    if (ready) updateSources(overlay,next,changed);
+    else pending=next;
+    needsSync=true;
+  };
 }

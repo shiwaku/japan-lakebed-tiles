@@ -62,6 +62,22 @@
         <p id="warning" role="alert"></p>
       </div>
       <div id="settings" hidden>
+        <div class="layers" role="group" aria-label="地形レイヤー">
+          <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m2 19 8-14 5 9 3-5 5 10H2Zm5-9 3 2 3-2"/>
+            </svg>
+            <span>地表<small>（Mapterhorn）</small></span>
+            <input type="checkbox" id="ground" checked>
+          </label>
+          <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 6q2.5-3 5 0t5 0 5 0 5 0M2 10l5 7q5 5 10 0l5-7M12 10v5m-2-2 2 2 2-2"/>
+            </svg>
+            <span>湖底地形<small>（国土地理院）</small></span>
+            <input type="checkbox" id="lakebed" checked>
+          </label>
+        </div>
         <div class="controls">
           <label>陸域の陰影
             <select id="relief">
@@ -79,12 +95,16 @@
         </div>
         <details id="key" open>
           <summary>凡例</summary>
-          <div class="scale-name">陸域の標高（m）<span id="land-source"></span></div>
-          <div class="ramp" id="ground-ramp"></div>
-          <div class="ticks"></div>
-          <div class="scale-name">水深（m）<span id="water-source"></span></div>
-          <div class="ramp" id="lake-ramp"></div>
-          <div class="ticks"></div>
+          <div id="ground-key">
+            <div class="scale-name">陸域の標高（m）<span id="land-source"></span></div>
+            <div class="ramp" id="ground-ramp"></div>
+            <div class="ticks"></div>
+          </div>
+          <div id="lakebed-key">
+            <div class="scale-name">水深（m）<span id="water-source"></span></div>
+            <div class="ramp" id="lake-ramp"></div>
+            <div class="ticks"></div>
+          </div>
         </details>
       </div>
     </aside>
@@ -120,13 +140,13 @@
         <p class="metrics"><span>測量年<strong id="sources-year"></strong></span><span>公表深度<strong id="sources-depth"></strong></span></p>
         <p>水深の色分けには、国土地理院の<a href="https://www.gsi.go.jp/kankyochiri/koshouchousa-list.html" target="_blank" rel="noopener">調査実施湖沼一覧</a>にある公表深度を使います。測量年は湖ごとに異なり、地図の値は現在の水位や水深を示すものではありません。</p>
       </section>
-      <h3>水深と湖底標高</h3>
+      <h3>湖底地形の水深と標高<span id="sources-lakebed"></span></h3>
       <p>国土地理院の<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">湖水深タイル</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth_standard" target="_blank" rel="noopener">基準水面標高タイル</a>を加工し、基準水面標高から水深を引いて湖底標高を求めます。測定点の水深は基準水面と湖底の標高差です。</p>
       <p>広域表示の「平均」は、オレンジ色の点を含む地図の1画素内で、データがある部分だけを平均した値です。拡大すると元の画素の値を確認できます。</p>
-      <h3>陸域の地形と陰影</h3>
+      <h3>地表の標高と陰影<span id="sources-ground"></span></h3>
       <p><a href="https://mapterhorn.com/data-access/" target="_blank" rel="noopener">Mapterhorn Terrain</a>（<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">原典一覧</a>）の標高を色分けし、陰影を付けています。測定点の「Mapterhorn」は、湖底を合成する前の同じ地点の標高です。</p>
-      <h3>淡色地図の地名・道路・等高線<span id="sources-pale"></span></h3>
-      <p>国土地理院の<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">最適化ベクトルタイル</a>の淡色地図風スタイルを加工し、背景や水面の塗りを除いて湖名・山名を強調しています。</p>
+      <h3>淡色地図の地名・道路・等高線など<span id="sources-pale"></span></h3>
+      <p>国土地理院の<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">最適化ベクトルタイル</a>の淡色地図風スタイルを加工し、背景や水面の塗りを除いて湖名・山名を強調しています。等高線や等深線は、地形レイヤーをオフにしても淡色地図に表示されます。</p>
       <section id="distribution">
         <h3>配信と描画</h3>
         <p id="status"></p>

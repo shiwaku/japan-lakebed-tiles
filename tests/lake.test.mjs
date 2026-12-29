@@ -81,6 +81,45 @@ test('MapLibre requests, cache, static equivalence, low zoom and abort',async()=
   assert.equal(source().encoding,'terrarium');
 });
 
+test('lake-only rendering skips ground, preserves the bed and uses a relative mesh',async()=>{
+  const lake=base(), reads=[], seen=[];
+  set(lake,0,0x800000-10*256);
+  set(lake,4,0x800000+90*256);
+  const protocol=createProtocol({
+    index:{'13/10/15':[0,5000,1,10000]},
+    read:async url=>{reads.push(url);return base();},
+    readArchive:async(z,x,y)=>{reads.push([z,x,y]);return x===10?lake:null;},
+    onLake:(mode,key,bed,land,depths)=>seen.push({mode,key,bed,land,depths}),
+    encode:a=>a
+  });
+  const request=async path=>(await protocol({url:'lakebed://'+path},new AbortController())).data;
+  const dem=await request('lake/13/10/15');
+  assert.deepEqual([0,4,8].map(i=>height(dem,i)),[-60,-10,0]);
+  assert.equal(seen[0].land,null);
+  assert.deepEqual([0,4].map(i=>height(seen[0].bed,i)),[-10,90]);
+  const tint=await request('depth/lake/13/10/15?range=0,1000,0,100');
+  assert.deepEqual([tint[3],tint[7],tint[11]],[255,255,0]);
+  assert.equal(height(await request('lake/14/20/30'),0),-60);
+  assert.deepEqual(reads,[[13,10,15]]);
+  const empty=await request('depth/lake/13/11/15');
+  assert.ok(empty.every(v=>v===0));
+  assert.equal(height(await request('lake/13/11/15'),0),0);
+  assert.deepEqual(reads,[[13,10,15],[13,11,15]]);
+  const both=await request('static/13/10/15');
+  assert.equal(height(both,0),-10);
+  assert.deepEqual(reads.slice(2),['https://tiles.mapterhorn.com/13/10/15.webp']);
+});
+
+test('lake-only overviews reduce depth without requesting ground or flattening valid samples',async()=>{
+  const lake=base();
+  for (const i of [0,4,2048,2052]) set(lake,i,0x800000+25*256);
+  const protocol=createProtocol({index:{'13/10/14':3550},encode:a=>a,
+    read:async()=>assert.fail('unexpected Mapterhorn request'),readArchive:async()=>lake});
+  const {data}=await protocol({url:'lakebed://lake/12/5/7'},new AbortController());
+  assert.equal(height(data,0),-10.5);
+  assert.equal(height(data,4),0);
+});
+
 test('network failures do not erase the base or persist as cached missing data', async()=>{
   let errors=0;
   const ground=base(); ground.set([128,30,0,255]);
@@ -329,16 +368,26 @@ test('terrain fallback stops at Z9 and does not hide network errors',async()=>{
 test('camera hashes restore all lake centers and orientation; name links leave the camera to the fit',()=>{
   for (const lake of sites) {
     const camera={center:lake.center,zoom:13.05,bearing:-15,pitch:44};
-    const view={lake,camera,terrain:true};
+    const view={lake,camera,terrain:true,layers:'both'};
     assert.deepEqual(parseView(viewHash(camera,lake,true)),view);
-    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),{lake,camera:null,terrain:true});
+    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),{lake,camera:null,terrain:true,layers:'both'});
   }
+});
+
+test('shared cameras restore active terrain layers and default to both on old or unknown links',()=>{
+  const lake=sites[0], camera={center:lake.center,zoom:13,bearing:0,pitch:0};
+  for (const layers of ['both','ground','lake','none']) {
+    const hash=viewHash(camera,lake,false,layers);
+    assert.deepEqual(parseView(hash),{camera,lake,terrain:false,layers});
+    assert.equal(hash.includes('&layers='),layers!=='both');
+  }
+  assert.equal(parseView('#13/39.72/140.66&layers=unknown').layers,'both');
 });
 
 test('panning away preserves the selected lake and 2D mode',()=>{
   const camera={center:[140.66195,39.720359],zoom:16.5,bearing:32,pitch:0};
   const lake=sites[0];
-  assert.deepEqual(parseView(viewHash(camera,lake,false)),{camera,lake,terrain:false});
+  assert.deepEqual(parseView(viewHash(camera,lake,false)),{camera,lake,terrain:false,layers:'both'});
   assert.equal(parseView('#13/39.720359/140.66195').lake.name,'田沢湖');
   assert.equal(parseView('#9/39.720359/140.66195').camera.zoom,9);
   for (const bad of ['#%zz','#13//140','#13/NaN/140','#8.9/39/140','#17.1/39/140','#13/39/140/0/90','#13/39/10']) {

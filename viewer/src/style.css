@@ -157,12 +157,13 @@ main { position: relative; flex: 1; min-height: 0; overflow: hidden; background:
 #lake { min-width: 0; flex: 1; font-weight: 650; font-size: 16px; padding-left: 8px }
 .values {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   margin-top: 14px;
   color: var(--muted);
   font-size: 12px;
 }
-.values div + div { padding-left: 10px; border-left: 1px solid var(--line) }
+.values div:not([hidden]) + div { padding-left: 10px; border-left: 1px solid var(--line) }
 .average {
   margin-left: 3px;
   padding: 0 3px;
@@ -187,12 +188,32 @@ output {
 #hint { margin-top: 0; display: flex; align-items: center; gap: 7px }
 #refit { font-size: 13px; padding-inline: 9px; color: var(--accent) }
 #hint::before { content:""; flex: none; width: 10px; height: 10px; box-sizing: border-box; margin-left: 1px }
+.values[hidden] ~ .guide #hint::before { display: none }
 #connection, #pale-warning, #warning { color: #92340b }
 #connection:not([hidden]) ~ p, #connection:not([hidden]) ~ .guide,
 .readout:has(#warning:not(:empty)) .guide, .readout p:empty { display: none }
 #connection button { min-height: 44px }
 #settings { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px }
 label { justify-content: space-between; cursor: pointer }
+.layers { padding-bottom: 7px; margin: -6px 0 12px; border-bottom: 1px solid var(--line) }
+.layers label { min-height: 38px; justify-content: flex-start; font-weight: 600; gap: 8px }
+.layers svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.layers label + label svg { color: var(--water) }
+.layers small { color: var(--muted); font-weight: 400; font-size: 13px }
+.layers input { margin-left: auto }
+.layers label:has(input:not(:checked)) svg { color: var(--muted) }
+label:has(:disabled), select:disabled { cursor: default }
+label:has(:disabled) { opacity: .55 }
 #relief { min-width: 0; width: 63% }
 .switches { justify-content: space-between; flex-wrap: wrap; margin-top: 6px }
 .switches label { gap: 6px; min-height: 34px }
@@ -328,7 +349,7 @@ body:not(.profiling) #profile-start .back { display: none }
   font-variant-numeric: tabular-nums;
 }
 #survey strong { margin-left: 6px; white-space: nowrap }
-#sources-pale { font-size: 12px; margin-left: 8px; color: var(--muted) }
+#sources h3 span { font-size: 12px; margin-left: 8px; color: var(--muted) }
 #distribution { border-top: 1px solid var(--line); margin-top: 16px }
 #distribution p { font-size: 13px }
 #count { margin-left: 6px; white-space: nowrap }
@@ -341,7 +362,7 @@ body:not(.profiling) #profile-start .back { display: none }
   .actions, .heading { gap: 6px }
   #profile-start { width: calc(3em + 42px) }
   .wide, .coverage { display: none }
-  button, select, summary, .switches label { min-height: 44px }
+  button, select, summary, .layers label, .switches label { min-height: 44px }
   button { font-size: 13px; padding: 0 9px; gap: 4px }
   select { font-size: 16px }
   input { width: 21px; height: 21px }
@@ -349,11 +370,12 @@ body:not(.profiling) #profile-start .back { display: none }
   #map .maplibregl-ctrl-attrib { font-size: 11px }
   .panel { padding: 8px 10px; width: min(340px, 50% - 24px) }
   .values { font-size: 11px; margin-top: 7px }
-  .values div + div { padding-left: 6px }
+  .values div:not([hidden]) + div { padding-left: 6px }
   output { font-size: 14px; line-height: 22px }
   #depth { font-size: 17px }
   .readout p, .guide { font-size: 11px; margin-top: 4px }
   #settings { margin-top: 8px; padding-top: 8px }
+  .layers { margin-block: -5px 7px; padding-bottom: 3px }
   .switches, details { margin-top: 2px }
   summary { padding: 0; line-height: 44px }
   #sources-body { padding: 14px 16px 18px }
@@ -386,7 +408,7 @@ body:not(.profiling) #profile-start .back { display: none }
 }
 @media (max-width: 370px), (max-width: 665px) and (orientation: landscape) {
   .panel { padding: 7px }
-  .values div + div { padding-left: 4px }
+  .values div:not([hidden]) + div { padding-left: 4px }
   .values { font-size: 10px }
   output { font-size: 12px; white-space: normal }
   #depth { font-size: 14px }
@@ -394,7 +416,7 @@ body:not(.profiling) #profile-start .back { display: none }
   #profile-start { width: calc(3em + 38px) }
   .toolbar { gap: 5px; padding: 0 7px }
   .toolbar button { padding: 0 7px }
-  #settings label:not(.switches label) { flex-wrap: wrap; gap: 4px }
+  .controls > label { flex-wrap: wrap; gap: 4px }
   #relief { flex: 1; min-width: 94px }
 }
 @media (max-height: 500px) {

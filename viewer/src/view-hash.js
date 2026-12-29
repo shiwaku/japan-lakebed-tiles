@@ -18,7 +18,7 @@ export function parseView(hash) {
     let name;
     try { name=decodeURIComponent(path); } catch { return null; }
     const lake=sites.find(s=>lakeName(s)===name);
-    return lake ? {lake,camera:null,terrain:true} : null;
+    return lake ? {lake,camera:null,terrain:true,layers:'both'} : null;
   }
   if (parts.length>5 || parts.some(v=>!v.trim() || !Number.isFinite(Number(v)))) return null;
   const [zoom,lat,lng,bearing=0,pitch=0]=parts.map(Number);
@@ -27,15 +27,18 @@ export function parseView(hash) {
   const params=new URLSearchParams(options.join('&'));
   const center=[lng,lat];
   const lake=sites.find(s=>lakeName(s)===params.get('lake')) || nearest(center);
-  return {lake,camera:{center,zoom,bearing,pitch},terrain:params.get('terrain')!=='0'};
+  const layers=params.get('layers') || 'both';
+  return {lake,camera:{center,zoom,bearing,pitch},terrain:params.get('terrain')!=='0',
+    layers:['ground','lake','none'].includes(layers)?layers:'both'};
 }
 
-export function viewHash({center,zoom,bearing,pitch},lake,terrain) {
+export function viewHash({center,zoom,bearing,pitch},lake,terrain,layers='both') {
   // Keep enough precision for the center pixel even at the lake's native zoom.
   const [lng,lat]=center.map(n=>+n.toFixed(7));
   const path=[+zoom.toFixed(3),lat,lng,+bearing.toFixed(2),+pitch.toFixed(2)].join('/');
   const params=new URLSearchParams();
   if (lake!==nearest([lng,lat])) params.set('lake',lakeName(lake));
   if (!terrain) params.set('terrain','0');
+  if (layers!=='both') params.set('layers',layers);
   return '#'+path+(params.size?'&'+params:'');
 }

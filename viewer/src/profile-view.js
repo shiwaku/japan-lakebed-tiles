@@ -20,11 +20,15 @@ function marker(map,point,label) {
   return new maplibregl.Marker({element}).setLngLat(point).addTo(map);
 }
 
-export function mountProfile(map,readTile) {
+export function mountProfile(map,readTile,available) {
   const dock=document.getElementById('profile');
   const canvas=el('canvas'), start=el('start'), help=el('help');
   const points=[], markers=[];
   let request,rows,stats,plot,cursor,index;
+  let ready=false;
+  function refresh() {
+    start.disabled=!ready || !available();
+  }
 
   map.once('load',()=>{
     map.addSource('transect',{type:'geojson',data:empty});
@@ -32,7 +36,8 @@ export function mountProfile(map,readTile) {
       map.addLayer({id:'transect-'+id,type:'line',source:'transect',
         paint:{'line-color':color,'line-width':width}});
     }
-    start.disabled=false;
+    ready=true;
+    refresh();
   });
 
   function reset() {
@@ -166,4 +171,5 @@ export function mountProfile(map,readTile) {
       else el('reading').textContent='画像を作成できませんでした。';
     });
   };
+  return refresh;
 }
