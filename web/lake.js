@@ -289,7 +289,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   return protocol;
 }
 
-export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院の湖水深・基準水面標高タイルを加工</a> · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a>';
+export const attribution = '<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">国土地理院（加工）</a> <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">© Mapterhorn</a>';
 
 export function source(mode = 'live') {
   return {type:'raster-dem', encoding:'terrarium', tileSize:512, minzoom:MIN_ZOOM, maxzoom:MAX_DEM_ZOOM,

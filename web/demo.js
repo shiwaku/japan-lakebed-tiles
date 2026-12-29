@@ -4,7 +4,7 @@ import {lakeRange,visibleRanges,gridZoom} from './ranges.js';
 import {PMTiles} from './vendor/pmtiles.js';
 import {archiveUrl, local, generated, baseUrl} from './config.js';
 import {sites} from './lakes.js';
-import {decodeImage,createProtocol, height, source, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM, alignTerrain, jumpCamera, updateSources} from './lake.js';
+import {decodeImage,createProtocol, height, source, attribution, LAKE_ZOOM, MIN_ZOOM, MAX_DEM_ZOOM, alignTerrain, jumpCamera, updateSources} from './lake.js';
 import {scales,elevationGradient} from './colors.js';
 import {mountPale} from './names.js';
 import {mountProfile} from './profile-view.js';
@@ -37,7 +37,7 @@ el('lake').value=String(initial ? sites.indexOf(initial.lake) : sites.findIndex(
 el('terrain').checked=initial?.terrain ?? true;
 const site = () => sites[Number(el('lake').value)];
 el('archive').href = archiveUrl;
-el('archive').textContent = generated ? '生成した PMTiles' : local ? 'ローカル PMTiles' : 'R2 · PMTiles';
+el('archive').textContent = generated ? '生成した湖底 PMTiles' : local ? 'ローカルの湖底 PMTiles' : '全国版の湖底 PMTiles（R2 配信）';
 const archive = new PMTiles(archiveUrl);
 // Chrome can return truncated bodies for cached range requests. PMTiles JS skips
 // the HTTP cache for this on Windows only, but macOS is affected too.
@@ -113,7 +113,7 @@ function style() {
     version:8,
     sources:{dem:source('static'), tint:{
       type:'raster', tileSize:512,minzoom:MIN_ZOOM,maxzoom:MAX_DEM_ZOOM,
-      tiles:[currentUrl]
+      tiles:[currentUrl], attribution
     }},
     layers:[
       {id:'paper',type:'background',paint:{'background-color':'#ffffff'}},
@@ -151,6 +151,20 @@ const map=new maplibregl.Map({container:'map',style:style(),minZoom:MIN_ZOOM,max
   renderWorldCopies:false,maxBounds:[[122,20],[154,46]],attributionControl:false,
   center:site().center,zoom:LAKE_ZOOM,...defaultAngle,...initial?.camera});
 map.addControl(new maplibregl.AttributionControl({compact:false}));
+const sources=el('sources'), openSources=el('sources-open');
+map.addControl({onAdd:()=>openSources, onRemove:()=>openSources.remove()},'bottom-right');
+openSources.onclick=()=>{
+  const lake=site();
+  el('sources-lake').textContent=lake.name+'（'+lake.prefecture+'）';
+  el('sources-year').textContent=lake.surveyYears+'年';
+  el('sources-depth').textContent=lake.maxDepth+' m';
+  el('sources-pale').textContent=el('names').checked?'オン':'オフ';
+  openSources.focus({preventScroll:true});
+  sources.showModal();
+  el('sources-body').scrollTop=0;
+};
+// Escape should dismiss only the dialog, even halfway through drawing a profile.
+sources.addEventListener('keydown',event=>event.stopPropagation());
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.ScaleControl({unit:'metric'}));
 const toggle=el('toggle');

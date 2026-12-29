@@ -90,6 +90,20 @@ Python 3.12 と Node.js 24、npm を使用する。[初回の準備](../README.m
 
 ## 出典とソフトウェア
 
-- [Mapterhorn Terrain](https://mapterhorn.com/data-access/) の標高タイルを加工。[データ提供者の一覧](https://mapterhorn.com/attribution/)を参照。
+地図右下の **出典・使用データ** を押すと、選択中の湖の測量年、公表深度、各データの原典と加工方法を確認できる。× または Esc で閉じる。地図の視点、設定の開閉状態、指定途中の測線も維持される。
+
+| 表示 | 使用データと加工方法 |
+|---|---|
+| 水深・湖底標高 | 国土地理院の[基準水面標高タイル](https://maps.gsi.go.jp/development/ichiran.html#lakedepth_standard)から[湖水深タイル](https://maps.gsi.go.jp/development/ichiran.html#lakedepth)の値を引いて湖底標高を算出する。表示時は基準水面と湖底の標高差から水深を復元する。 |
+| 水深の凡例 | 国土地理院の[調査実施湖沼一覧](https://www.gsi.go.jp/kankyochiri/koshouchousa-list.html)にある公表深度を色分けの上限に使う。田沢湖の公表深度は 423.4 m、測量年は 1966 年。測量年は[湖ごとに異なり](lakes.csv)、現在の水位や水深を示すものではない。 |
+| 陸域の地形・陰影 | [Mapterhorn Terrain](https://mapterhorn.com/data-access/)（[原典一覧](https://mapterhorn.com/attribution/)）の標高から段彩と陰影を作る。中心点の「Mapterhorn」は湖底を合成する前の標高。 |
+| 淡色地図 | 国土地理院の[最適化ベクトルタイル](https://github.com/gsi-cyberjapan/optimal_bvmap)の淡色地図風スタイルを加工し、背景や水面の塗りを除いて地名や道路、等高線を重ねる。 |
+
+断面図の PNG には、湖底標高・水深の出典と、陸域や湖底データのない地点に使う標高の出典を分けて記載する。淡色地図は断面の計算に使わない。
+
+### 配信と描画
+
+「配信と描画」から取得できる全国版 PMTiles は R2 で配信する。収録値は湖底標高のみで、陸域と淡色地図は別に取得する。
+
 - [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 5.24.0 のライセンスは `prepare.py` が配布物から `web/vendor/LICENSE.txt` に展開する。[PMTiles JS](https://github.com/protomaps/PMTiles) 4.5.0 の[ライセンス](../web/licenses/pmtiles.txt)も同梱。
 - 淡色地図については[国土地理院の最適化ベクトルタイル](https://github.com/gsi-cyberjapan/optimal_bvmap)と [maplibre-multiply-blend-demo](https://github.com/shiwaku/maplibre-multiply-blend-demo) を参照。[参考実装の MIT ライセンス](../web/licenses/maplibre-multiply-blend-demo.txt)は参考実装に適用される。

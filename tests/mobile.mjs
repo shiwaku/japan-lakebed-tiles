@@ -86,8 +86,38 @@ try {
     return errors;
   });
   assert.ok(offsets.every(px => px < 0.01), 'Pale map offset in pixels: ' + offsets);
+  const sources = page.getByRole('dialog', {name:'出典・使用データ'});
+  const credits = page.locator('#map .maplibregl-ctrl-attrib');
+  const sourceButton = page.getByRole('button', {name:'出典・使用データ', exact:true});
+  async function checkSources({keyboard=false, year='1966年', pale='オン'}={}) {
+    const before = page.url();
+    assert.match(await credits.innerText(), /国土地理院（加工）\s*© Mapterhorn/);
+    const clear = await page.evaluate(() => {
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const bar = bounds('#map .maplibregl-ctrl-bottom-right');
+      const nav = bounds('#map .maplibregl-ctrl-group');
+      return bar.left >= bounds('#map .maplibregl-ctrl-scale').right &&
+        bar.right <= innerWidth && bar.bottom <= bounds('#map').bottom &&
+        (bar.top >= nav.bottom || bar.right <= nav.left);
+    });
+    assert.ok(clear, 'Credits must not cover the scale or navigation buttons');
+    if (keyboard) await sourceButton.press('Enter');
+    else await sourceButton.tap();
+    await sources.waitFor();
+    assert.equal(await sources.locator('#sources-year').innerText(), year);
+    assert.equal(await sources.locator('#sources-pale').innerText(), pale);
+    assert.ok(await sources.locator('#sources-body').evaluate(body =>
+      body.scrollWidth <= body.clientWidth && body.scrollTop === 0));
+    await sources.locator('#archive').scrollIntoViewIfNeeded();
+    if (keyboard) await page.keyboard.press('Escape');
+    else await sources.getByRole('button', {name:/閉じる/}).tap();
+    await sources.waitFor({state:'hidden'});
+    assert.ok(await sourceButton.evaluate(btn => btn === document.activeElement));
+    assert.equal(page.url(), before);
+  }
   for (const [width,height] of [[390,844],[844,390],[320,568],[568,320]]) {
     await page.setViewportSize({width,height});
+    await checkSources();
     const toggle = page.locator('#toggle');
     assert.equal(await page.locator('#relief').isVisible(), false);
     for (const id of ['lake','depth','height','baseHeight']) {
@@ -99,13 +129,16 @@ try {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       const panel = rect('.panel'), settings = rect('#settings');
       const nav = rect('#map .maplibregl-ctrl-group'), start = rect('#profile-start');
+      const footer = rect('#map .maplibregl-ctrl-bottom-right');
+      // Landscape settings scroll inside the panel. Portrait settings have their own fixed box.
+      const separate = getComputedStyle(document.querySelector('#settings')).position === 'fixed';
       const clear = box => box.right < innerWidth/2 || box.bottom < innerHeight/2 || box.top > innerHeight/2;
       return {
         center:clear(panel) && clear(settings),
-        attribution:settings.bottom <= rect('#map .maplibregl-ctrl-attrib').top,
+        attribution:panel.bottom <= footer.top && (!separate || settings.bottom <= footer.top),
         controls:panel.right <= nav.left,
         profile:start.top >= nav.bottom && start.left >= panel.right &&
-          start.bottom <= rect('#map .maplibregl-ctrl-attrib').top &&
+          start.bottom <= footer.top &&
           (start.bottom <= settings.top || start.left >= settings.right),
         fits:settings.left >= 0 && settings.right <= innerWidth && settings.height >= 80
       };
@@ -119,12 +152,18 @@ try {
     assert.equal(await page.locator('#profile-start').isVisible(), false);
     assert.ok(await page.evaluate(() => document.querySelector('#map').getBoundingClientRect().bottom
       <= document.querySelector('#profile').getBoundingClientRect().top + 1));
+    await page.touchscreen.tap(Math.floor(width/2),Math.floor(height/4));
+    await page.getByText(/地図で終点 B/).waitFor();
+    await checkSources({keyboard:true});
+    assert.ok(await page.getByText(/地図で終点 B/).isVisible());
     await page.locator('#profile-close').tap();
     assert.ok(await page.locator('#relief').isVisible());
     await page.locator('#key summary').tap();
     await page.locator('#relief').selectOption('weak');
     await page.locator('#names').uncheck();
     assert.equal(await page.locator('#pale').isVisible(), false);
+    await checkSources({pale:'オフ'});
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     await page.locator('#names').check();
     assert.ok(await page.locator('#pale').isVisible());
     await toggle.tap();
@@ -139,6 +178,7 @@ try {
   await page.locator('#lake').selectOption({label:'猪苗代湖（福島）'});
   assert.equal(await expanded(), 'false');
   assert.equal(await page.locator('#settings').isVisible(), false);
+  await checkSources({year:'1966–1967年'});
   await page.locator('#toggle').tap();
   await open('#' + encodeURIComponent('山梨/精進湖'));
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
@@ -168,6 +208,7 @@ try {
   const turned = '#13/39.720359/140.66195/-135/44&terrain=0';
   await open(turned);
   await page.waitForFunction(() => !document.querySelector('#terrain').checked);
+  await checkSources();
   await page.locator('#lake').selectOption({label:'北浦（茨城）'});
   assert.match(new URL(page.url()).hash, /\/-135\/44&terrain=0/);
   assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) < 13);
@@ -176,6 +217,7 @@ try {
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.locator('#relief').isVisible());
   assert.equal(await page.locator('#toggle').isVisible(), false);
+  await checkSources({keyboard:true});
 
   await context.setOffline(true);
   await page.waitForSelector('#connection button');

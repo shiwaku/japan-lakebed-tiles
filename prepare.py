@@ -52,6 +52,7 @@ def add_bounds(sites, path):
 def lake_menu():
     with Path("docs/lakes.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = [dict(name=r["湖沼名"], prefecture=r["都道府県"], region=r["地方"],
+                     surveyYears=r["測量年（前回を除く）"],
                      maxDepth=float(r["深度m"].strip("()")),
                      levels=[float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", r["基準水面m"])],
                      center=[float(r["確認点経度"]), float(r["確認点緯度"])])
