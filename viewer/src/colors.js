@@ -173,20 +173,22 @@ export function hypsometry(land, lake, depths, metric, z, tileY, ranges=null, la
   const [landMin,landMax,waterMin,waterMax]=ranges || [0,3776,0,400];
   const landFactor=3776/(landMax-landMin);
   const waterFactor=700/(waterMax-waterMin);
-  const ground=heights(land);
+  const out=new Uint8ClampedArray(512*512*4);
+  if (!land && !lake) return out;
+  const ground=land && heights(land);
   const bed=lake && heights(lake);
-  const merged=bed && ground.slice();
-  if (bed) {
+  const merged=bed && ground ? ground.slice() : bed;
+  if (bed && ground) {
     for (let i=0;i<bed.length;i++) if (Number.isFinite(bed[i])) merged[i]=bed[i];
   }
   const groundStep=2**(z-landLevel), bedStep=2**(z-lakeLevel);
   const palette=ranges ? localPalette : nationalPalette;
   const enhanced=!!ranges || relief!=='auto';
-  const slopes=enhanced && relief!=='off' ? smoothLand(ground,groundStep) : ground;
+  const slopes=ground && enhanced && relief!=='off' ? smoothLand(ground,groundStep) : ground;
   const spacing=40075016.686/(512*2**z*Math.cosh(Math.PI*(1-2*(tileY+0.5)/2**z)));
-  const out=new Uint8ClampedArray(land.length);
-  for(let i=0;i<ground.length;i++) {
+  for(let i=0;i<out.length/4;i++) {
     const water=bed && Number.isFinite(bed[i]);
+    if (!water && !ground) continue;
     const grid=water ? merged : slopes;
     const h=water ? bed[i] : ground[i], p=4*i;
     if (!Number.isFinite(h)) continue;

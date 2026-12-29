@@ -20,7 +20,7 @@ const screens={
 // Actual map area below the header, including 568x320 and 844x390
 // with navigation in the header. All coordinates are relative to the map.
 const layouts = [
-  [1440,836,354,435,1401,124], [768,960,354,435,729,124],
+  [1440,836,354,524,1401,124], [768,960,354,524,729,124],
   [390,790,328,138,336,142], [320,514,258,134,266,142],
   [844,336,348,138,332,-5], [568,266,268,134,194,-5],
 ].map(([width,height,right,bottom,nav,navBottom])=>({

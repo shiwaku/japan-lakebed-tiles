@@ -1,4 +1,4 @@
-import maplibregl, { type RasterTileSource, type StyleSpecification } from 'maplibre-gl'
+import maplibregl, { type StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { FetchSource, PMTiles } from 'pmtiles'
 import { fitBest, freeAreas } from './fit.js'
@@ -19,11 +19,15 @@ import './pwa.js'
 import './style.css'
 
 const lake = document.querySelector<HTMLSelectElement>('#lake')!
+const ground = document.querySelector<HTMLInputElement>('#ground')!
+const lakebed = document.querySelector<HTMLInputElement>('#lakebed')!
 const relief = document.querySelector<HTMLSelectElement>('#relief')!
 const terrain = document.querySelector<HTMLInputElement>('#terrain')!
 const names = document.querySelector<HTMLInputElement>('#names')!
 const toggle = document.querySelector<HTMLButtonElement>('#toggle')!
 const settings = document.querySelector<HTMLElement>('#settings')!
+const key = document.querySelector<HTMLDetailsElement>('#key')!
+const target = document.querySelector<HTMLElement>('#target')!
 const warning = document.querySelector('#warning')!
 const container = document.querySelector<HTMLElement>('#map')!
 const groups = new Map<string, HTMLOptGroupElement>()
@@ -41,6 +45,18 @@ for (const [i, site] of sites.entries()) {
 const initial = parseView(location.hash)
 lake.selectedIndex = initial ? sites.indexOf(initial.lake) : sites.findIndex(s => s.name === '田沢湖')
 terrain.checked = initial?.terrain ?? true
+function setLayers(layers = 'both') {
+  ground.checked = layers === 'both' || layers === 'ground'
+  lakebed.checked = layers === 'both' || layers === 'lake'
+}
+setLayers(initial?.layers)
+function layers() {
+  if (ground.checked) return lakebed.checked ? 'both' : 'ground'
+  return lakebed.checked ? 'lake' : 'none'
+}
+const tileModes = { both: 'static', ground: 'base', lake: 'lake', none: 'none' }
+const mode = () => tileModes[layers()]
+const hasTerrain = () => ground.checked || lakebed.checked
 const currentLake = () => sites[Number(lake.value)]
 const compact = matchMedia('(max-width: 740px), (max-height: 540px)')
 function showSettings(open: boolean) {
@@ -49,7 +65,7 @@ function showSettings(open: boolean) {
   if (open) settings.scrollTop = 0
 }
 showSettings(!compact.matches)
-document.querySelector<HTMLDetailsElement>('#key')!.open = !compact.matches
+key.open = !compact.matches
 compact.addEventListener('change', () => showSettings(!compact.matches))
 toggle.onclick = () => showSettings(settings.hidden)
 settings.addEventListener('keydown', event => {
@@ -58,13 +74,23 @@ settings.addEventListener('keydown', event => {
     toggle.focus()
   }
 })
-mountSources(currentLake, names)
+mountSources(currentLake, ground, lakebed, names)
 
 // A cached partial response can truncate a range request in Chrome on macOS too.
 const remote = new FetchSource(archiveUrl)
 remote.chromeWindowsNoCache = true
 const archive = new PMTiles(remote)
-const readout = createReadout()
+const readout = createReadout(ground, lakebed)
+function showLayers() {
+  readout.reset()
+  relief.disabled = !ground.checked
+  terrain.disabled = !hasTerrain()
+  key.hidden = !hasTerrain()
+  document.querySelector<HTMLElement>('#ground-key')!.hidden = !ground.checked
+  document.querySelector<HTMLElement>('#lakebed-key')!.hidden = !lakebed.checked
+  target.hidden = !hasTerrain()
+}
+showLayers()
 const warn = (error: unknown) => {
   console.error(error)
   warning.textContent = '地形の取得に失敗しました。接続を確認し、再読み込みしてください。'
@@ -73,11 +99,15 @@ const protocol = createProtocol({
   base: baseUrl,
   async readArchive(z, x, y, signal) {
     const hit = await archive.getZxy(z, x, y, signal)
+    signal.throwIfAborted()
     if (!hit) return null
     return decodeImage(new Blob([hit.data], { type: 'image/webp' }), 512, archiveUrl)
   },
-  onError: warn,
-  onLake(_mode, key, lake, ground, depths, level) {
+  onError(error) {
+    if (lakebed.checked) warn(error)
+  },
+  onLake(requested, key, lake, ground, depths, level) {
+    if (requested !== mode()) return
     readout.remember(map, key, { lake, ground, depths, level })
   },
 })
@@ -86,28 +116,31 @@ maplibregl.addProtocol('lakebed', protocol)
 let landRange: number[] | null = null
 let needsRange = true
 function tintUrl() {
+  if (!hasTerrain()) return ''
   const range = legend(currentLake(), landRange)
-  return 'lakebed://depth/static/{z}/{x}/{y}?relief=' + relief.value + '&range=' + range.join(',')
+  return 'lakebed://depth/' + mode() + '/{z}/{x}/{y}?relief=' + relief.value + '&range=' + range.join(',')
 }
 let currentUrl = tintUrl()
 function refreshTint() {
   const url = tintUrl()
   if (url === currentUrl) return
   currentUrl = url
-  map.getSource<RasterTileSource>('tint')!.setTiles([url])
+  if (hasTerrain()) updateSources(map, style(), 'metric')
 }
 function style(): StyleSpecification {
+  const paper = { id: 'paper', type: 'background', paint: { 'background-color': '#ffffff' } } as const
+  if (!hasTerrain()) return { version: 8, sources: {}, layers: [paper] }
   return {
     version: 8,
     sources: {
-      dem: source('static'),
+      dem: source(mode()),
       tint: {
         type: 'raster', tileSize: 512, minzoom: MIN_ZOOM, maxzoom: MAX_DEM_ZOOM,
         tiles: [currentUrl], attribution,
       },
     },
     layers: [
-      { id: 'paper', type: 'background', paint: { 'background-color': '#ffffff' } },
+      paper,
       { id: 'hypsometry', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 } },
     ],
     ...(terrain.checked ? { terrain: { source: 'dem', exaggeration: 1 } } : {}),
@@ -140,7 +173,7 @@ function fitView({ bearing, pitch }: typeof defaultAngle) {
   }
   const { center, zoom, padding, fits } = fitBest({
     center: lake.center, bounds: lake.bounds, width, height, areas, bearing, pitch,
-    maxDepth: terrain.checked ? lake.maxDepth : 0, minZoom: MIN_ZOOM,
+    maxDepth: terrain.checked && lakebed.checked ? lake.maxDepth : 0, minZoom: MIN_ZOOM,
   })
   if (!fits) small()
   return { center, zoom, bearing, pitch, padding }
@@ -153,18 +186,23 @@ const map = new maplibregl.Map({
   renderWorldCopies: false, maxBounds: [[122, 20], [154, 46]], attributionControl: false,
   ...defaultAngle, ...camera, center: [lng, lat], zoom: camera?.zoom ?? LAKE_ZOOM,
 })
-map.addControl(new maplibregl.AttributionControl({ compact: false }))
+map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: attribution }))
 map.addControl(new maplibregl.NavigationControl())
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }))
-map.on('style.load', () => alignTerrain(map))
-let resetPale: ((style: StyleSpecification) => void) | undefined
+let styleReady = false
+map.once('style.load', () => {
+  styleReady = true
+  alignTerrain(map)
+})
+let resetPale: ((style: StyleSpecification, changed: string) => void) | undefined
 mountPale(map, maplibregl, style).then(reset => { resetPale = reset }).catch(error => {
   console.error(error)
   document.querySelector('#pale-warning')!.textContent = '淡色地図を読み込めませんでした。'
 })
-mountProfile(map, (x: number, y: number, signal: AbortSignal) => protocol.profileTile('static', x, y, signal))
+const refreshProfile = mountProfile(map,
+  (x: number, y: number, signal: AbortSignal) => protocol.profileTile(mode(), x, y, signal), hasTerrain)
+readout.inspect(map)
 
-const target = document.querySelector<HTMLElement>('#target')!
 const panel = document.querySelector<HTMLElement>('.panel')!
 let fit: { width: number; height: number; padding: typeof centered } | undefined
 let applied = centered
@@ -191,7 +229,14 @@ function keepTargetVisible() {
   if (!fit) return
   let padding = centered
   const rect = container.getBoundingClientRect()
-  if (container.clientWidth === fit.width && container.clientHeight === fit.height) {
+  const sheet = settings.getBoundingClientRect()
+  if (sheet.height && getComputedStyle(settings).position === 'fixed') {
+    // Keep the lake between the upper controls and the portrait settings sheet.
+    // Only screen padding changes. Shared camera links have no automatic fit.
+    const nav = container.querySelector('.maplibregl-ctrl-top-right')!.getBoundingClientRect()
+    const top = Math.max(panel.getBoundingClientRect().bottom, nav.bottom)
+    padding = { ...centered, bottom: Math.max(0, rect.top + rect.bottom - top - sheet.top) }
+  } else if (container.clientWidth === fit.width && container.clientHeight === fit.height) {
     const { left, right, top, bottom } = fit.padding
     const x = rect.left + (rect.width + left - right) / 2
     const y = rect.top + (rect.height + top - bottom) / 2
@@ -201,7 +246,8 @@ function keepTargetVisible() {
     })
     if (!covered) padding = fit.padding
   }
-  if (padding === applied) return
+  if (padding === applied || (padding.bottom === applied.bottom && padding.top === applied.top &&
+    padding.left === applied.left && padding.right === applied.right)) return
   positionTarget(padding)
   map.setPadding(padding)
 }
@@ -217,7 +263,7 @@ function saveView() {
   const hash = viewHash({
     center: map.getCenter().toArray(), zoom: map.getZoom(),
     bearing: map.getBearing(), pitch: map.getPitch(),
-  }, currentLake(), terrain.checked)
+  }, currentLake(), terrain.checked, layers())
   if (location.hash !== hash) history.replaceState(history.state, '', hash)
 }
 map.on('moveend', () => {
@@ -232,7 +278,7 @@ map.on('idle', () => {
   readout.inspect(map)
   if (!needsRange) return
   needsRange = false
-  landRange = visibleRanges(map, readout.tiles, 'depth', false).land
+  landRange = ground.checked ? visibleRanges(map, readout.tiles, 'depth', false).land : null
   refreshTint()
 })
 map.on('error', event => warn(event.error))
@@ -240,10 +286,29 @@ relief.onchange = refreshTint
 names.onchange = () => {
   document.querySelector<HTMLElement>('#pale')!.style.visibility = names.checked ? 'visible' : 'hidden'
 }
-function applyTerrain() {
+function applyTerrain(changed = 'terrain') {
+  if (!styleReady) {
+    map.once('style.load', () => applyTerrain(changed))
+    return
+  }
   const view = style()
-  updateSources(map, view, 'terrain')
-  resetPale?.(view)
+  updateSources(map, view, changed)
+  resetPale?.(view, changed)
+}
+function applyLayers() {
+  showLayers()
+  refreshProfile()
+  warning.textContent = ''
+  landRange = null
+  needsRange = true
+  currentUrl = tintUrl()
+  applyTerrain('mode')
+  readout.inspect(map)
+  if (lakebed.checked) loadMetadata()
+}
+ground.onchange = lakebed.onchange = () => {
+  applyLayers()
+  saveView()
 }
 terrain.onchange = () => {
   needsRange = true
@@ -273,20 +338,30 @@ window.addEventListener('hashchange', event => {
   const view = parseView(new URL(event.newURL).hash)
   if (!view) return
   lake.value = String(sites.indexOf(view.lake))
-  if (terrain.checked !== view.terrain) {
-    terrain.checked = view.terrain
-    applyTerrain()
-  }
+  const terrainChanged = terrain.checked !== view.terrain
+  terrain.checked = view.terrain
+  if (layers() !== view.layers) {
+    setLayers(view.layers)
+    applyLayers()
+  } else if (terrainChanged) applyTerrain()
   moveToLake(defaultAngle, view.camera)
 })
-archive.getMetadata().then(meta => {
-  const data = meta as Record<string, unknown> | null
-  if (data?.encoding !== 'terrarium' || data.format !== 'webp' ||
-    data.zoom !== LAKE_ZOOM || data.tileSize !== 512 || typeof data.tiles !== 'number') {
-    throw Error('Unexpected PMTiles metadata')
+let requestedMetadata = false
+async function loadMetadata() {
+  if (requestedMetadata) return
+  requestedMetadata = true
+  try {
+    const data = await archive.getMetadata() as Record<string, unknown> | null
+    if (data?.encoding !== 'terrarium' || data.format !== 'webp' ||
+      data.zoom !== LAKE_ZOOM || data.tileSize !== 512 || typeof data.tiles !== 'number') {
+      throw Error('Unexpected PMTiles metadata')
+    }
+    document.querySelector('#count')!.textContent = '湖底 Z13 · ' + data.tiles + ' 枚'
+  } catch (error) {
+    requestedMetadata = false
+    if (!lakebed.checked) return
+    console.error(error)
+    warning.textContent = '湖底データを読み込めません。接続を確認してください。'
   }
-  document.querySelector('#count')!.textContent = '湖底 Z13 · ' + data.tiles + ' 枚'
-}).catch(error => {
-  console.error(error)
-  warning.textContent = '湖底データを読み込めません。接続を確認してください。'
-})
+}
+if (lakebed.checked) loadMetadata()

@@ -78,7 +78,7 @@ try {
   assert.equal(await page.locator('#lake option').count(), 67);
   await page.waitForSelector('#profile-start:enabled');
   assert.deepEqual(await page.locator('.panel select, .panel input').evaluateAll(
-    controls => controls.map(c => c.id)), ['lake','relief','terrain','names']);
+    controls => controls.map(c => c.id)), ['lake','ground','lakebed','relief','terrain','names']);
   assert.equal(await page.locator('#lake-ramp + .ticks span').last().textContent(), '423.4');
   await page.waitForFunction(() => window.maps?.pale?.getSource('dem'));
   // Compare the last painted position, not just the camera scheduled for the next frame.
@@ -101,7 +101,7 @@ try {
   const sources = page.getByRole('dialog', {name:'出典・使用データ'});
   const credits = page.locator('#map .maplibregl-ctrl-attrib');
   const sourceButton = page.getByRole('button', {name:'出典・使用データ', exact:true});
-  async function checkSources({keyboard=false, year='1966年', pale='オン'}={}) {
+  async function checkSources({keyboard=false, year='1966年', pale='オン', ground='オン', lakebed='オン'}={}) {
     const before = page.url();
     assert.match(await credits.innerText(), /国土地理院（加工）\s*© Mapterhorn/);
     const layout = await page.evaluate(() => {
@@ -136,6 +136,8 @@ try {
     assert.equal(await sources.locator('a[href*="mapterhorn.com/attribution"]').count(), 1);
     assert.equal(await sources.locator('a[href*="optimal_bvmap"]').count(), 1);
     assert.equal(await sources.locator('#sources-pale').innerText(), pale);
+    assert.equal(await sources.locator('#sources-ground').innerText(), ground);
+    assert.equal(await sources.locator('#sources-lakebed').innerText(), lakebed);
     assert.ok(await sources.locator('#sources-body').evaluate(body =>
       body.scrollWidth <= body.clientWidth && body.scrollTop === 0));
     await sources.locator('#archive').scrollIntoViewIfNeeded();
@@ -173,6 +175,11 @@ try {
         controls:panel.right <= nav.left || (nav.bottom <= map.top &&
           nav.left >= rect('.toolbar h1').right && nav.right < rect('#sources-open').left),
         profile:start.bottom <= map.top && start.right <= innerWidth,
+        switches:['#ground','#lakebed'].every(id=>{
+          const input=document.querySelector(id), box=rect(id);
+          return input.closest('label').getBoundingClientRect().height>=44 &&
+            document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===input;
+        }),
         fits:settings.left >= 0 && settings.right <= innerWidth && settings.height >= 80
       };
     });
@@ -249,6 +256,12 @@ try {
   const fitted = page.url();
   await page.locator('#toggle').tap();
   await checkTarget('猪苗代湖');
+  await page.waitForFunction(()=>{
+    const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+    const top=Math.max(rect('.panel').bottom,rect('#map .maplibregl-ctrl-top-right').bottom);
+    const target=rect('#target');
+    return Math.abs(top+rect('#settings').top-target.top-target.bottom)<1;
+  });
   assert.equal(page.url(),fitted);
   await open('#' + encodeURIComponent('山梨/精進湖'));
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
@@ -304,6 +317,54 @@ try {
   await checkSources({keyboard:true});
   await open(hash);
   await page.waitForFunction(value => location.hash === value, hash);
+
+  // A fresh load must not contact a disabled data provider, even for metadata
+  // or the terrain beneath the second (annotation) map.
+  const requests=[];
+  page.on('request',r=>{
+    if (r.url().startsWith(BASE+'/')) requests.push('ground');
+    if (r.url().endsWith('/jp-gsi-lakebed.pmtiles')) requests.push('lake');
+  });
+  async function checkLayers(ground,lakebed) {
+    const active=ground || lakebed;
+    const mode=ground ? (lakebed?'static':'base') : (lakebed?'lake':null);
+    const selection=ground ? (lakebed?'':'&layers=ground') : (lakebed?'&layers=lake':'&layers=none');
+    await page.waitForFunction(()=>window.maps?.map?.getSource('transect') &&
+      window.maps.map.loaded() && window.maps.pale?.loaded());
+    assert.equal(new URL(page.url()).hash,hash+selection);
+    assert.equal(await page.locator('#ground').isChecked(),ground);
+    assert.equal(await page.locator('#lakebed').isChecked(),lakebed);
+    assert.equal(await page.locator('#profile-start').isEnabled(),active);
+    assert.equal(await page.locator('#relief').isEnabled(),ground);
+    assert.equal(await page.locator('#terrain').isEnabled(),active);
+    for(const id of ['#baseHeight','#ground-ramp']) assert.equal(await page.isVisible(id),ground,id);
+    for(const id of ['#height','#depth','#lake-ramp']) assert.equal(await page.isVisible(id),lakebed,id);
+    assert.equal(await page.isVisible('#key'),active);
+    const urls=await page.evaluate(()=>Object.values(window.maps).map(m=>m.getSource('dem')?.tiles[0]??null));
+    assert.deepEqual(urls,Array(2).fill(mode?'lakebed://'+mode+'/{z}/{x}/{y}':null));
+    await checkSources({ground:ground?'オン':'オフ',lakebed:lakebed?'オン':'オフ'});
+  }
+  for(const [layer,ground,lakebed] of [['ground',true,false],['lake',false,true],['none',false,false]]){
+    await page.goto('about:blank');
+    requests.length=0;
+    await page.goto(root+hash+'&layers='+layer);
+    await checkLayers(ground,lakebed);
+    assert.equal(requests.includes('ground'),ground);
+    assert.equal(requests.includes('lake'),lakebed);
+  }
+  const groundToggle=page.getByRole('checkbox',{name:'地表（Mapterhorn）'});
+  const lakeToggle=page.getByRole('checkbox',{name:'湖底地形（国土地理院）'});
+  await lakeToggle.tap();
+  await checkLayers(false,true);
+  await groundToggle.press('Space');
+  await checkLayers(true,true);
+  await lakeToggle.tap();
+  await checkLayers(true,false);
+  await groundToggle.tap();
+  await checkLayers(false,false);
+  await open(hash);
+  await page.waitForFunction(()=>document.querySelector('#ground').checked);
+  await checkLayers(true,true);
 
   await context.setOffline(true);
   await page.waitForSelector('#connection button');

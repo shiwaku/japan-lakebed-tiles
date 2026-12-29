@@ -37,7 +37,8 @@ export async function sampleLine(start,end,readTile,signal) {
     previous=point;
     const p=(Math.floor(py)%512)*512+Math.floor(px)%512;
     const water=tile.lake?.[4*p+3]===255;
-    const elevation=height(water?tile.lake:tile.land,4*p);
+    const data=water ? tile.lake : tile.land;
+    const elevation=data ? height(data,4*p) : null;
     const depth=water && tile.depths ? tile.depths[p]/100 : null;
     rows.push({point,distance:meters,elevation,depth});
   }

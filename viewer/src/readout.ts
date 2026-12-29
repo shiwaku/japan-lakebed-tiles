@@ -4,21 +4,28 @@ import { gridZoom } from './ranges.js'
 
 export interface Tile {
   lake: Uint8ClampedArray | null
-  ground: Uint8ClampedArray
+  ground: Uint8ClampedArray | null
   depths: Int32Array | null
   level: number
 }
 
-export function createReadout() {
+export function createReadout(ground: HTMLInputElement, lakebed: HTMLInputElement) {
   const depth = document.querySelector('#depth')!
   const bed = document.querySelector('#height')!
   const base = document.querySelector('#baseHeight')!
-  const values = document.querySelector('.values')!
+  const values = document.querySelector<HTMLElement>('.values')!
   const hint = document.querySelector('#hint')!
   const refit = document.querySelector<HTMLButtonElement>('#refit')!
   const status = document.querySelector('#status')!
   const tiles = new Map<string, Tile>()
   let centerKey: string
+
+  function reset() {
+    tiles.clear()
+    depth.parentElement!.hidden = bed.parentElement!.hidden = !lakebed.checked
+    base.parentElement!.hidden = !ground.checked
+    values.hidden = !lakebed.checked && !ground.checked
+  }
 
   function remember(map: MapView, key: string, tile: Tile) {
     tiles.delete(key)
@@ -42,20 +49,22 @@ export function createReadout() {
     const tile = tiles.get(centerKey)
     const pixel = (y % 512) * 512 + x % 512
     const h = tile?.lake ? height(tile.lake, pixel * 4) : null
-    const land = tile ? height(tile.ground, pixel * 4) : null
+    const land = tile?.ground ? height(tile.ground, pixel * 4) : null
     depth.textContent = h === null || !tile?.depths ? '—' : (tile.depths[pixel] / 100).toFixed(2) + ' m'
     bed.textContent = h === null ? '—' : h.toFixed(2) + ' m'
     base.textContent = land === null ? '—' : land.toFixed(2) + ' m'
 
     values.classList.toggle('averaged', h !== null && z < LAKE_ZOOM)
-    refit.hidden = !tile || h !== null
-    const message = !tile ? '測定点の地形を読み込んでいます'
-      : h === null ? '湖底データなし'
+    refit.hidden = !lakebed.checked || !tile || h !== null
+    const message = values.hidden ? '地形レイヤーは両方ともオフです'
+      : !tile ? '測定点の地形を読み込んでいます'
+      : lakebed.checked && h === null ? '湖底データなし'
       : '地図を動かして、点を調べたい場所へ'
     if (hint.textContent !== message) hint.textContent = message
     const label = h === null ? '湖底データなし' : '湖底 Z13' + (z < LAKE_ZOOM ? ' を縮小' : '')
-    status.textContent = tile ? '測定点　Mapterhorn Z' + tile.level + ' ／ ' + label : message
+    const sources = [tile?.ground && 'Mapterhorn Z' + tile.level, lakebed.checked && label]
+    status.textContent = tile ? '測定点　' + sources.filter(Boolean).join(' ／ ') : message
   }
 
-  return { tiles, remember, inspect, refit }
+  return { tiles, remember, inspect, refit, reset }
 }

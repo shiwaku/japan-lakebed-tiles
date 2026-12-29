@@ -45,6 +45,20 @@ export function merge(base, lake) {
   return out;
 }
 
+// With no surrounding terrain, place every reference water surface at zero.
+// This is only a mesh for rendering. Measurements use the original elevations.
+function lakeMesh(depths) {
+  const out=new Uint8ClampedArray(512*512*4);
+  for (let i=0;i<out.length;i+=4) {
+    const v=0x800000-Math.round((depths?.[i/4] ?? 0)*256/100);
+    out[i]=v>>>16;
+    out[i+1]=(v>>>8)&255;
+    out[i+2]=v&255;
+    out[i+3]=255;
+  }
+  return out;
+}
+
 export async function readImage(url, size, signal) {
   const response = await fetch(url, {signal});
   if (response.status === 404 || response.status === 204) return null;
@@ -194,7 +208,7 @@ function limiter(limit) {
  * @param {string} [options.gsi]
  * @param {typeof levels} [options.index]
  * @param {(z:number,x:number,y:number,signal:AbortSignal)=>Promise<Uint8ClampedArray|null>} [options.readArchive]
- * @param {(mode:string,key:string,lake:Uint8ClampedArray|null,ground:Uint8ClampedArray,depths:Int32Array|null,level:number)=>void} [options.onLake]
+ * @param {(mode:string,key:string,lake:Uint8ClampedArray|null,ground:Uint8ClampedArray|null,depths:Int32Array|null,level:number)=>void} [options.onLake]
  * @param {(error:unknown)=>void} [options.onError]
  */
 export function createProtocol({read = readImage, encode = toPng, base = BASE,
@@ -245,6 +259,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     return {land:childPixels(parent.land,1,x,y),level:parent.level};
   }
   function water(mode,z,x,y,signal) {
+    if (mode==='lake') mode='static'; // The archive and its cache are shared.
     return overlays([mode,z,x,y].join('/'),signal,async s=>{
       if (z<LAKE_ZOOM) return overview(z,x,y,s);
       if (mode==='static') return archiveTile(x,y,s);
@@ -255,7 +270,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   }
   async function protocol({url}, {signal}) {
     const [address,query]=url.split('?');
-    const match = /^lakebed:\/\/(?:(depth|elevation)\/)?(live|static|base)\/(\d+)\/(\d+)\/(\d+)$/.exec(address);
+    const match = /^lakebed:\/\/(?:(depth|elevation)\/)?(live|static|base|lake)\/(\d+)\/(\d+)\/(\d+)$/.exec(address);
     if (!match) throw Error('不正なタイル URL');
     const [, metric, mode, z, x, y] = match;
     const params=new URLSearchParams(query);
@@ -268,7 +283,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     if (+z > MAX_DEM_ZOOM || +x >= 2**z || +y >= 2**z) throw Error('タイル範囲外');
     signal.throwIfAborted();
     const key = [z,x,y].join('/');
-    const landPromise=terrain(+z,+x,+y,signal);
+    const landPromise=mode==='lake' ? {land:null,level:0} : terrain(+z,+x,+y,signal);
     const delta=Math.max(0,+z-LAKE_ZOOM);
     const px=x>>delta, py=y>>delta;
     const lakeLevel=Math.min(+z,LAKE_ZOOM);
@@ -283,7 +298,9 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const lake=childPixels(overlay?.lake || null,delta,+x,+y);
     const depths=childPixels(overlay?.depths || null,delta,+x,+y);
     onLake(mode,key,lake,land,depths,level);
-    const data=await encode(metric ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,lakeLevel,relief) : merge(land,lake));
+    const data=await encode(metric
+      ? hypsometry(land,lake,depths,metric,+z,+y,ranges,level,lakeLevel,relief)
+      : land ? merge(land,lake) : lakeMesh(depths));
     signal.throwIfAborted();
     return {data};
   }
@@ -293,7 +310,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
   protocol.profileTile=async (mode,x,y,signal)=>{
     const [{land},overlay]=await Promise.all([
       // Profiles require the native Z13 samples, even over missing terrain.
-      terrain(LAKE_ZOOM,x,y,signal,LAKE_ZOOM),
+      mode==='lake' ? {land:null} : terrain(LAKE_ZOOM,x,y,signal,LAKE_ZOOM),
       mode==='base' ? null : water(mode,LAKE_ZOOM,x,y,signal)
     ]);
     return {land,...overlay};
@@ -348,12 +365,24 @@ export function jumpCamera(map, view) {
 
 // Keep the GL style and camera intact while swapping the numeric source.
 export function updateSources(map, view, changed) {
-  if (changed==='terrain') {
-    map.setTerrain(view.terrain || null);
-    alignTerrain(map);
+  if (changed==='metric') {
+    map.getSource('tint')?.setTiles(view.sources.tint.tiles);
     return;
   }
-  for (const [id,source] of Object.entries(view.sources)) {
-    if (id==='tint' || changed==='mode') map.getSource(id)?.setTiles(source.tiles);
+  if (changed==='mode') {
+    // Detach both old sources to cancel outstanding requests and discard cached
+    // meshes. Keep the camera, controls and any profile layers in place.
+    if (map.getTerrain()) map.setTerrain(null);
+    if (map.getLayer('hypsometry')) map.removeLayer('hypsometry');
+    for (const id of ['dem','tint']) {
+      if (map.getSource(id)) map.removeSource(id);
+      if (view.sources[id]) map.addSource(id,view.sources[id]);
+    }
+    if (view.sources.tint) {
+      const layer=view.layers.find(l=>l.id==='hypsometry');
+      map.addLayer(layer,map.getLayer('transect-outline') ? 'transect-outline' : undefined);
+    }
   }
+  if (view.terrain || changed==='terrain') map.setTerrain(view.terrain || null);
+  alignTerrain(map);
 }

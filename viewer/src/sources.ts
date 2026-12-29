@@ -3,7 +3,7 @@ import type { sites } from './lakes.js'
 
 type Lake = (typeof sites)[number]
 
-export function mountSources(currentLake: () => Lake, names: HTMLInputElement) {
+export function mountSources(currentLake: () => Lake, ground: HTMLInputElement, lakebed: HTMLInputElement, names: HTMLInputElement) {
   const dialog = document.querySelector<HTMLDialogElement>('#sources')!
   const trigger = document.querySelector<HTMLButtonElement>('#sources-open')!
   const archive = dialog.querySelector<HTMLAnchorElement>('#archive')!
@@ -19,7 +19,9 @@ export function mountSources(currentLake: () => Lake, names: HTMLInputElement) {
     dialog.querySelector('#sources-lake')!.textContent = lake.name + '（' + lake.prefecture + '）'
     dialog.querySelector('#sources-year')!.textContent = lake.surveyYears + '年'
     dialog.querySelector('#sources-depth')!.textContent = lake.maxDepth + ' m'
-    dialog.querySelector('#sources-pale')!.textContent = names.checked ? 'オン' : 'オフ'
+    for (const [id, input] of Object.entries({ ground, lakebed, pale: names })) {
+      dialog.querySelector('#sources-' + id)!.textContent = input.checked ? 'オン' : 'オフ'
+    }
     trigger.focus({ preventScroll: true })
     dialog.showModal()
     body.scrollTop = 0

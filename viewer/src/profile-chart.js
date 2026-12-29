@@ -23,8 +23,8 @@ export function drawProfile(canvas,rows,stats,exporting=false) {
     ctx.font='bold 18px system-ui';
     ctx.fillText('地形断面図　'+summaryText(stats),12,28);
     ctx.font='13px system-ui';
-    ctx.fillText('湖底標高・水深　国土地理院の湖水深タイル・基準水面標高タイルを加工　maps.gsi.go.jp/development/ichiran.html',12,height-30);
-    ctx.fillText('陸域・湖底データのない場所の標高　© Mapterhorn Terrain　原典一覧　mapterhorn.com/attribution/',12,height-10);
+    if (stats.maxDepth!==null) ctx.fillText('湖底標高・水深　国土地理院の湖水深タイル・基準水面標高タイルを加工　maps.gsi.go.jp/development/ichiran.html',12,height-30);
+    if (rows.some(r=>r.elevation!==null && r.depth===null)) ctx.fillText('地表の標高　© Mapterhorn Terrain　原典一覧　mapterhorn.com/attribution/',12,height-10);
   }
   const left=52,right=width-12,top=exporting?52:10,bottom=height-(exporting?72:22);
   const length=rows.at(-1).distance;
