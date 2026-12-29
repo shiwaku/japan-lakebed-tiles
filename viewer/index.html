@@ -36,7 +36,7 @@
     <div id="map"></div>
     <div id="pale" aria-hidden="true"></div>
     <div id="target" aria-hidden="true"></div>
-    <aside class="panel" aria-label="湖沼と中心点の標高">
+    <aside class="panel" aria-label="湖沼と測定点の水深・標高">
       <div class="heading">
         <select id="lake" aria-label="湖沼"></select>
         <button id="toggle" type="button" aria-controls="settings" aria-expanded="false">
@@ -49,12 +49,15 @@
       </div>
       <div class="readout">
         <div class="values">
-          <div>水深<output aria-label="水深" id="depth">—</output></div>
-          <div>湖底標高<output aria-label="湖底標高" id="height">—</output></div>
+          <div>水深<span class="average">平均</span><output aria-label="水深" id="depth">—</output></div>
+          <div>湖底標高<span class="average">平均</span><output aria-label="湖底標高" id="height">—</output></div>
           <div>Mapterhorn<output aria-label="Mapterhorn の標高" id="baseHeight">—</output></div>
         </div>
         <p id="connection" role="status" hidden><span></span> <button type="button">再読み込み</button></p>
-        <p id="hint" role="status">中心点の地形を読み込んでいます</p>
+        <div class="guide">
+          <p id="hint" role="status">測定点の地形を読み込んでいます</p>
+          <button id="refit" type="button" hidden>湖全体に戻る</button>
+        </div>
         <p id="pale-warning" role="alert"></p>
         <p id="warning" role="alert"></p>
       </div>
@@ -118,9 +121,10 @@
         <p>水深の色分けには、国土地理院の<a href="https://www.gsi.go.jp/kankyochiri/koshouchousa-list.html" target="_blank" rel="noopener">調査実施湖沼一覧</a>にある公表深度を使います。測量年は湖ごとに異なり、地図の値は現在の水位や水深を示すものではありません。</p>
       </section>
       <h3>水深と湖底標高</h3>
-      <p>国土地理院の<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">湖水深タイル</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth_standard" target="_blank" rel="noopener">基準水面標高タイル</a>を加工し、基準水面標高から水深を引いて湖底標高を求めます。中心点の水深は基準水面と湖底の標高差です。</p>
+      <p>国土地理院の<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth" target="_blank" rel="noopener">湖水深タイル</a>・<a href="https://maps.gsi.go.jp/development/ichiran.html#lakedepth_standard" target="_blank" rel="noopener">基準水面標高タイル</a>を加工し、基準水面標高から水深を引いて湖底標高を求めます。測定点の水深は基準水面と湖底の標高差です。</p>
+      <p>広域表示の「平均」は、オレンジ色の点を含む地図の1画素内で、データがある部分だけを平均した値です。拡大すると元の画素の値を確認できます。</p>
       <h3>陸域の地形と陰影</h3>
-      <p><a href="https://mapterhorn.com/data-access/" target="_blank" rel="noopener">Mapterhorn Terrain</a>（<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">原典一覧</a>）の標高を色分けし、陰影を付けています。中心点の「Mapterhorn」は、湖底を合成する前の同じ地点の標高です。</p>
+      <p><a href="https://mapterhorn.com/data-access/" target="_blank" rel="noopener">Mapterhorn Terrain</a>（<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">原典一覧</a>）の標高を色分けし、陰影を付けています。測定点の「Mapterhorn」は、湖底を合成する前の同じ地点の標高です。</p>
       <h3>淡色地図の地名・道路・等高線<span id="sources-pale"></span></h3>
       <p>国土地理院の<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">最適化ベクトルタイル</a>の淡色地図風スタイルを加工し、背景や水面の塗りを除いて湖名・山名を強調しています。</p>
       <section id="distribution">

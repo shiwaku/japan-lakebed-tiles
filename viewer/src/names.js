@@ -36,7 +36,7 @@ export async function mountPale(map,lib,terrainStyle) {
     return {...pale,sources:{...pale.sources,dem:sources.dem},...(terrain?{terrain}:{})};
   }
   const camera=()=>({center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),
-    bearing:map.getBearing(),roll:map.getRoll(),elevation:map.getCenterElevation()});
+    bearing:map.getBearing(),roll:map.getRoll(),padding:map.getPadding(),elevation:map.getCenterElevation()});
   const overlay=new lib.Map({container:'pale',style:style(),...camera(),maxPitch:60,
     centerClampedToGround:false,trackResize:false,
     interactive:false,attributionControl:false,renderWorldCopies:false,fadeDuration:0});

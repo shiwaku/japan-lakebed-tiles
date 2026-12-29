@@ -6,6 +6,7 @@ import {extname} from 'node:path';
 import {chromium} from 'playwright-core';
 import {build} from 'vite';
 import {BASE} from '../viewer/src/lake.js';
+import {sites} from '../viewer/src/lakes.js';
 
 // Capture both maps in a test-only entry, leaving production globals untouched.
 await build({
@@ -169,7 +170,8 @@ try {
           Math.abs(target.top + target.height/2 - map.top - map.height/2) <= 0.5,
         attribution:(panel.right <= footer.left || panel.bottom <= footer.top) &&
           (!separate || settings.bottom <= footer.top),
-        controls:panel.right <= nav.left,
+        controls:panel.right <= nav.left || (nav.bottom <= map.top &&
+          nav.left >= rect('.toolbar h1').right && nav.right < rect('#sources-open').left),
         profile:start.bottom <= map.top && start.right <= innerWidth,
         fits:settings.left >= 0 && settings.right <= innerWidth && settings.height >= 80
       };
@@ -210,6 +212,30 @@ try {
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(new URL(page.url()).hash, hash);
   }
+  // Check the geographic position, the visible marker and the pale overlay
+  // independently. Both maps use the same non-zero padding after a lake fit.
+  async function checkTarget(name) {
+    const {center} = sites.find(site => site.name === name);
+    await page.waitForFunction(([lng,lat]) => {
+      const {map,pale} = window.maps;
+      const here = map.getCenter();
+      if (Math.abs(here.lng-lng) > 1e-7 || Math.abs(here.lat-lat) > 1e-7) return false;
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const target = rect('#target'), bounds = rect('#map');
+      const x = target.x + target.width/2 - bounds.x, y = target.y + target.height/2 - bounds.y;
+      const clear = selector => {
+        const box = rect(selector);
+        return box.bottom < target.top || box.top > target.bottom ||
+          box.right < target.left || box.left > target.right;
+      };
+      return ['.panel','#settings','#map .maplibregl-ctrl-group','#map .maplibregl-ctrl-bottom-right',
+        '#map .maplibregl-ctrl-scale'].every(clear) && [map,pale].every(layer => {
+        const pixel = layer.project([lng,lat]);
+        return Math.hypot(pixel.x-x,pixel.y-y) < 0.5;
+      });
+    }, center);
+  }
+
   // Selecting a lake, or opening a link by name, must not leave it under the settings.
   await page.setViewportSize({width:390,height:844});
   const open = target => page.evaluate(value => { location.hash = value; }, target);
@@ -218,25 +244,32 @@ try {
   await page.locator('#lake').selectOption({label:'猪苗代湖（福島）'});
   assert.equal(await expanded(), 'false');
   assert.equal(await page.locator('#settings').isVisible(), false);
+  await checkTarget('猪苗代湖');
   await checkSources({year:'1966–1967年'});
+  const fitted = page.url();
   await page.locator('#toggle').tap();
+  await checkTarget('猪苗代湖');
+  assert.equal(page.url(),fitted);
   await open('#' + encodeURIComponent('山梨/精進湖'));
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('精進湖'));
   assert.equal(await expanded(), 'false');
+  await checkTarget('精進湖');
 
   // A shared overview must retain the requested center and zoom.
   const wide = '#10.479/37.5055563/140.0703347/-15/44';
   await open(wide);
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('猪苗代湖'));
   assert.equal(new URL(page.url()).hash, wide);
+  assert.deepEqual(await page.evaluate(() => window.maps.map.getPadding()), {top:0,right:0,bottom:0,left:0});
   await open(hash);
   await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('田沢湖'));
 
-  // The whole lake fits beside the panel here, although the area below is larger.
-  for (const [width,height] of [[736,414],[768,432]]) {
+  // Check the widest lake, including the smallest landscape phone.
+  for (const [width,height] of [[568,320],[736,414],[768,432],[844,390],[768,1024],[1440,900]]) {
     await page.setViewportSize({width,height});
     await open('#' + encodeURIComponent('茨城/霞ヶ浦'));
     await page.waitForFunction(() => document.querySelector('#lake').selectedOptions[0].text.startsWith('霞ヶ浦'));
+    await checkTarget('霞ヶ浦');
     assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) > 9);
     assert.doesNotMatch(await page.locator('#warning').textContent(), /画面が小さい/);
     await open(hash);
@@ -250,12 +283,13 @@ try {
   await page.waitForFunction(() => !document.querySelector('#terrain').checked);
   await checkSources();
   await page.locator('#lake').selectOption({label:'北浦（茨城）'});
+  await checkTarget('北浦');
   assert.match(new URL(page.url()).hash, /\/-135\/44&terrain=0/);
   assert.ok(Number(new URL(page.url()).hash.slice(1).split('/')[0]) < 13);
   await open(hash);
   await page.waitForFunction(() => document.querySelector('#terrain').checked);
   await page.setViewportSize({width:1280,height:800});
-  assert.ok(await page.locator('#relief').isVisible());
+  await page.locator('#relief').waitFor();
   assert.equal(await expanded(), 'true');
   await page.locator('#toggle').press('Enter');
   assert.equal(await page.locator('#relief').isVisible(), false);
