@@ -11,7 +11,8 @@ export function mountStory(map,currentLake,readTile,begin) {
   const content=panel.querySelector('.story-content');
   const markers=[];
   let lake, story, step, restore, request;
-  let frame;
+  let folded;
+  const keepCredits=()=>{ folded=undefined; };
   map.once('style.load',()=>{ start.disabled=false; });
 
   function focusStop(animate) {
@@ -22,11 +23,21 @@ export function mountStory(map,currentLake,readTile,begin) {
       right:controls.bottom>box.top?Math.min(box.width/3,box.right-controls.left+12):16,
       bottom:Math.min(box.height/2,Math.max(40,footer.offsetHeight)+12)};
     if (box.width<=area.left+area.right || box.height<=area.top+area.bottom) return;
-    const credits=footer.getBoundingClientRect();
-    frame={width:box.width,height:box.height,
-      navLeft:controls.left-box.left,navBottom:controls.bottom-box.top,
-      creditsLeft:credits.left-box.left,creditsTop:credits.top-box.top};
-    const view=storyView(lake,step,box.width,box.height,area);
+    const camera=()=>storyView(lake,step,box.width,box.height,area);
+    let view=camera();
+    // On the smallest screens the largest lakes may reach the minimum zoom.
+    // Use MapLibre's own compact control only when it frees needed map space.
+    if (step===0 && !view.fits) {
+      const button=footer.querySelector('.maplibregl-compact-show .maplibregl-ctrl-attrib-button');
+      if (button) {
+        button.click();
+        folded=button;
+        button.addEventListener('click',keepCredits,{once:true});
+      }
+      area.top=12;
+      area.bottom=Math.min(box.height/2,Math.max(40,footer.offsetHeight)+6);
+      view=camera();
+    }
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       map.easeTo({...view,duration:700});
     } else jumpCamera(map,view);
@@ -34,16 +45,11 @@ export function mountStory(map,currentLake,readTile,begin) {
   const resize=()=>focusStop(false);
 
   function placeLabels() {
-    if (!frame) return;
-    const {width,height,navLeft,navBottom,creditsLeft,creditsTop}=frame;
-    const pins=[map.project(story.a),map.project(story.b)];
-    const crowded=pins[0].dist(pins[1])<36;
+    // The overview shows the route. A close-up labels just the featured point
+    // because the other end may be cut by the edge of the map or its controls.
+    const crowded=step===0 && map.project(story.a).dist(map.project(story.b))<36;
     markers.forEach((marker,i)=>{
-      // The other end of the line can lie beyond a close-up or behind the controls.
-      const {x,y}=pins[i];
-      const clipped=x<16 || y<16 || x>width-16 || y>height-16 ||
-        (x>navLeft-16 && y<navBottom+16) || (x>creditsLeft-16 && y>creditsTop-16);
-      marker.getElement().hidden=clipped || (crowded && i!==(step===2?1:0));
+      marker.getElement().hidden=step===0 ? crowded && i===1 : step!==i+1;
     });
   }
   function show(index,animate=true) {
@@ -63,6 +69,7 @@ export function mountStory(map,currentLake,readTile,begin) {
     next.querySelector('svg').style.display=final?'none':'';
     content.scrollTop=0;
     focusStop(animate);
+    placeLabels();
   }
 
   async function section(signal) {
@@ -120,7 +127,6 @@ export function mountStory(map,currentLake,readTile,begin) {
     map.on('move',placeLabels);
     map.on('idle',placeLabels);
     map.on('resize',resize);
-    placeLabels();
     next.focus({preventScroll:true});
   }
 
@@ -135,6 +141,8 @@ export function mountStory(map,currentLake,readTile,begin) {
     markers.length=0;
     map.removeLayer('story-route');
     map.removeSource('story-route');
+    // If the reader has toggled the credits, leave that choice in place.
+    folded?.click();
     document.body.classList.remove('guiding');
     panel.hidden=true;
     start.setAttribute('aria-expanded','false');

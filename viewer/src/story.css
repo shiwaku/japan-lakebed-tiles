@@ -39,6 +39,7 @@
 #story-title { font-size: 17px; line-height: 1.45; text-wrap: pretty }
 #story-text { margin-top: 12px; line-height: 1.85; font-size: 15px }
 #story-profile {
+  position: relative;
   margin: 22px 0 0;
   border-radius: 12px;
   background: #f2f8fa;
@@ -46,9 +47,9 @@
   font-variant-numeric: tabular-nums;
 }
 #story-profile figcaption, .story-depths { justify-content: space-between; font-weight: 650 }
-#story-distance { color: var(--muted); font-size: 12px; font-weight: 500 }
+#story-distance { position: absolute; top: 14px; right: 14px; color: var(--muted); font-size: 12px; font-weight: 500 }
 .story-depths { margin-block: 14px 6px }
-.story-depths > span { gap: 5px }
+.story-depths > span { gap: 8px; white-space: nowrap }
 .story-depths > span:last-child { flex-direction: row-reverse }
 .story-depths b, .story-pin {
   display: grid;
@@ -92,21 +93,16 @@
   .toolbar #sources-open svg, .toolbar #story-start svg { display: none }
 }
 @media (max-width: 740px), (max-height: 600px) {
-  #story { --inset: 12px; flex-basis: clamp(240px, 42vw, 306px) }
+  #story { --inset: 12px; flex-basis: clamp(296px, 42vw, 306px) }
   #story-lake { font-size: 18px }
   #story-area, #story-step { font-size: 12px }
   .story-progress { margin: 6px 0 10px }
   .story-progress i { height: 3px }
   #story-title { font-size: 15px }
   #story-text { font-size: 14px; line-height: 1.55; margin-top: 6px }
-  #story-profile { position: relative; margin-top: 9px; padding: 8px 12px; font-size: 13px }
-  #story-profile figcaption:has(+ #story-data:not([hidden])) {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    line-height: 21px;
-  }
-  #story-profile figcaption:has(+ #story-data:not([hidden])) span:first-child { display: none }
+  #story-profile { margin-top: 9px; padding: 8px 12px; font-size: 13px }
+  #story-profile figcaption:has(+ #story-data:not([hidden])) { display: none }
+  #story-distance { position: static }
   .story-depths { margin-block: 0 6px }
   #story-data svg { height: 48px }
   .story-caption { font-size: 11px; margin-top: 3px }
@@ -122,8 +118,8 @@
     border-top: 1px solid var(--line);
   }
 }
-@media (max-height: 500px) and (orientation: landscape) {
-  #story { flex-basis: clamp(252px, 44vw, 315px) }
+@media (max-height: 420px) and (orientation: landscape) {
+  #story { flex-basis: clamp(266px, 47vw, 316px) }
   .story-actions button { padding: 0 4px }
   #story-next { min-width: 5.8em }
   #story-prev svg { display: none }
@@ -131,16 +127,19 @@
 @media (max-height: 740px) and (orientation: portrait) and (max-width: 740px),
        (max-height: 420px) and (orientation: landscape) {
   #story { --inset: 9px }
-  .story-content { padding-block: 7px }
+  .story-content { padding-block: 5px }
   #story-lake { font-size: 16px }
-  .story-progress { margin: 4px 0 5px }
-  #story-title { font-size: 14px }
-  #story-text { font-size: 13px; line-height: 1.45; margin-top: 3px }
+  .story-progress { display: none }
+  .story-heading { margin-top: 3px }
+  #story-step { line-height: 1.2 }
+  #story-title { font-size: 14px; line-height: 1.35 }
+  #story-text { font-size: 13px; line-height: 1.4; margin-top: 3px }
   #story-profile { padding: 5px 8px; margin-top: 6px; font-size: 12px }
-  #story-profile figcaption { font-size: 11px }
-  .story-depths { gap: 2px }
-  .story-depths > span { gap: 3px }
-  #story-data svg { height: 34px }
+  #story-distance { font-size: 11px }
+  .story-depths { gap: 4px; margin-bottom: 4px }
+  .story-depths b { width: 18px; height: 18px; font-size: 11px }
+  #story-data svg { height: 32px }
+  .story-caption { margin-top: 2px }
   .story-actions { padding-block: 4px }
 }
 @media (max-width: 740px) and (orientation: portrait) and (max-height: 650px) {

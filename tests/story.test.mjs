@@ -28,8 +28,9 @@ test('all guide cameras fit a separate map area and focus the correct point',()=
   for (const lake of sites) {
     for (const [width,height,area] of [
       [900,680,{top:16,left:16,right:51,bottom:52}],
-      [320,282,{top:16,left:16,right:66,bottom:52}],
-      [328,266,{top:16,left:16,right:16,bottom:52}],
+      [390,435,{top:16,left:16,right:66,bottom:86}],
+      [320,257,{top:12,left:16,right:66,bottom:46}],
+      [301,266,{top:16,left:16,right:16,bottom:52}],
     ]) {
       const view=step=>storyView(lake,step,width,height,area);
       const overview=view(0);

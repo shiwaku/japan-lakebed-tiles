@@ -90,6 +90,28 @@ export async function checkStory(page,hash) {
     assert.deepEqual(await camera(),saved);
   }
 
+  // A long lake needs the space occupied by the expanded credits on small phones.
+  await page.setViewportSize({width:320,height:568});
+  const credits=page.locator('#map .maplibregl-ctrl-attrib-inner');
+  const button=page.locator('#map .maplibregl-ctrl-attrib-button');
+  if (!await credits.isVisible()) await button.tap();
+  await open('#'+encodeURIComponent('茨城/北浦'));
+  const kitaura=sites.find(l=>l.name==='北浦');
+  await at(kitaura.center);
+  const fitted=await camera();
+  await start.tap();
+  assert.ok(await credits.isHidden() && await button.isVisible());
+  assert.ok(await page.evaluate(([w,s,e,n])=>{
+    const {map}=window.maps;
+    const {clientWidth,clientHeight}=map.getContainer();
+    const top=map.project([w,n]), bottom=map.project([e,s]);
+    return top.x>=0 && top.y>=0 && bottom.x<=clientWidth && bottom.y<=clientHeight;
+  },kitaura.bounds));
+  await start.tap();
+  await closed();
+  assert.ok(await credits.isVisible());
+  assert.deepEqual(await camera(),fitted);
+
   // Enable lake/terrain temporarily and leave disabled providers untouched.
   const none=hash+'&terrain=0&layers=none&names=0&relief=weak';
   await open(none);
