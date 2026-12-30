@@ -395,7 +395,8 @@ try {
     await page.waitForFunction(active=>{
       const {map,pale}=window.maps ?? {};
       if (!map?.getSource('transect') || !pale?.getSource('v')) return false;
-      if (!active) return !map.getTerrain() && !pale.getTerrain();
+      if (!active) return !map.getTerrain() && !pale.getTerrain() &&
+        !map.getSource('dem') && !pale.getSource('dem');
       return [map,pale].every(m=>m.getSource('dem')?.tiles?.length) &&
         document.querySelector('#status').textContent.startsWith('測定点　');
     },active);
@@ -408,7 +409,7 @@ try {
     for(const id of ['#baseHeight','#ground-ramp']) assert.equal(await page.isVisible(id),ground,id);
     for(const id of ['#height','#depth','#lake-ramp']) assert.equal(await page.isVisible(id),lakebed,id);
     assert.equal(await page.isVisible('#key'),active);
-    const urls=await page.evaluate(()=>Object.values(window.maps).map(m=>m.getSource('dem')?.tiles[0]??null));
+    const urls=await page.evaluate(()=>Object.values(window.maps).map(m=>m.getSource('dem')?.tiles?.[0]??null));
     assert.deepEqual(urls,Array(2).fill(mode?'lakebed://'+mode+'/{z}/{x}/{y}':null));
     await checkSources({ground:ground?'オン':'オフ',lakebed:lakebed?'オン':'オフ'});
   }
@@ -447,7 +448,8 @@ try {
     await page.waitForFunction(([expected,names,relief])=>
       location.hash===expected && document.querySelector('#names').checked===names &&
       document.querySelector('#relief').value===relief &&
-      window.maps?.map?.getSource('tint')?.tiles[0]?.includes('?relief='+relief+'&'),
+      // MapLibre exposes the replacement source before its tile list is ready.
+      window.maps?.map?.getSource('tint')?.tiles?.[0]?.includes('?relief='+relief+'&'),
       [expected,names,relief]);
     assert.equal(await page.isVisible('#pale'),names);
   }
@@ -476,7 +478,7 @@ try {
   await checkDisplay(changed+'&relief=off',true,'off');
   await page.waitForFunction(()=> {
     const {map,pale}=window.maps;
-    return pale.getSource('dem')?.tiles[0]?.includes('://base/') && !pale.getTerrain() &&
+    return pale.getSource('dem')?.tiles?.[0]?.includes('://base/') && !pale.getTerrain() &&
       pale.getZoom()===map.getZoom() && pale.getBearing()===map.getBearing() &&
       pale.getPitch()===map.getPitch() && pale.getCenter().distanceTo(map.getCenter())<0.01 &&
       pale.getCanvas().width===map.getCanvas().width && pale.getCanvas().height===map.getCanvas().height;
