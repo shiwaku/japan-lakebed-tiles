@@ -45,6 +45,8 @@ for (const [i, site] of sites.entries()) {
 const initial = parseView(location.hash)
 lake.selectedIndex = initial ? sites.indexOf(initial.lake) : sites.findIndex(s => s.name === '田沢湖')
 terrain.checked = initial?.terrain ?? true
+names.checked = initial?.names ?? true
+relief.value = initial?.relief ?? 'auto'
 function setLayers(layers = 'both') {
   ground.checked = layers === 'both' || layers === 'ground'
   lakebed.checked = layers === 'both' || layers === 'lake'
@@ -208,11 +210,8 @@ map.once('style.load', () => {
   styleReady = true
   alignTerrain(map)
 })
-let resetPale: ((style: StyleSpecification, changed: string) => void) | undefined
-mountPale(map, maplibregl, style).then(reset => { resetPale = reset }).catch(error => {
-  console.error(error)
-  document.querySelector('#pale-warning')!.textContent = '淡色地図を読み込めませんでした。'
-})
+const pale = mountPale(map, maplibregl, style)
+pale.setVisible(names.checked)
 const refreshProfile = mountProfile(map,
   (x: number, y: number, signal: AbortSignal) => protocol.profileTile(mode(), x, y, signal), hasTerrain)
 readout.inspect(map)
@@ -290,7 +289,7 @@ function saveView() {
   const hash = viewHash({
     center: map.getCenter().toArray(), zoom: map.getZoom(),
     bearing: map.getBearing(), pitch: map.getPitch(),
-  }, currentLake(), terrain.checked, layers())
+  }, currentLake(), terrain.checked, layers(), { names: names.checked, relief: relief.value })
   if (location.hash !== hash) history.replaceState(history.state, '', hash)
 }
 map.on('moveend', () => {
@@ -309,10 +308,14 @@ map.on('idle', () => {
   refreshTint()
 })
 map.on('error', event => warn(event.error))
-relief.onchange = refreshTint
+relief.onchange = () => {
+  refreshTint()
+  saveView()
+}
 names.onchange = () => {
-  document.querySelector<HTMLElement>('#pale')!.style.visibility = names.checked ? 'visible' : 'hidden'
+  pale.setVisible(names.checked)
   updateAttribution()
+  saveView()
 }
 function applyTerrain(changed = 'terrain') {
   if (!styleReady) {
@@ -321,7 +324,7 @@ function applyTerrain(changed = 'terrain') {
   }
   const view = style()
   updateSources(map, view, changed)
-  resetPale?.(view, changed)
+  pale.updateTerrain(view, changed)
 }
 function applyLayers() {
   showLayers()
@@ -368,12 +371,24 @@ window.addEventListener('hashchange', event => {
   if (!view) return
   lake.value = String(sites.indexOf(view.lake))
   const terrainChanged = terrain.checked !== view.terrain
+  const namesChanged = names.checked !== view.names
+  const reliefChanged = relief.value !== view.relief
   terrain.checked = view.terrain
+  names.checked = view.names
+  relief.value = view.relief
+  // Suspend first and resume last so a hidden overlay never requests tiles
+  // for an intermediate combination of camera and terrain.
+  if (namesChanged && !view.names) pale.setVisible(false)
   if (layers() !== view.layers) {
     setLayers(view.layers)
     applyLayers()
-  } else if (terrainChanged) applyTerrain()
+  } else {
+    if (terrainChanged) applyTerrain()
+    if (namesChanged) updateAttribution()
+  }
   moveToLake(defaultAngle, view.camera)
+  if (reliefChanged) refreshTint()
+  if (namesChanged && view.names) pale.setVisible(true)
 })
 let requestedMetadata = false
 async function loadMetadata() {

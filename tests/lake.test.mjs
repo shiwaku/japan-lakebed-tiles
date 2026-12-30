@@ -367,9 +367,9 @@ test('terrain fallback stops at Z9 and does not hide network errors',async()=>{
 test('camera hashes restore all lake centers and orientation; name links leave the camera to the fit',()=>{
   for (const lake of sites) {
     const camera={center:lake.center,zoom:13.05,bearing:-15,pitch:44};
-    const view={lake,camera,terrain:true,layers:'both'};
+    const view={lake,camera,terrain:true,layers:'both',names:true,relief:'auto'};
     assert.deepEqual(parseView(viewHash(camera,lake,true)),view);
-    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),{lake,camera:null,terrain:true,layers:'both'});
+    assert.deepEqual(parseView('#'+encodeURIComponent(lake.prefecture+'/'+lake.name)),{...view,camera:null});
   }
 });
 
@@ -377,16 +377,39 @@ test('shared cameras restore active terrain layers and default to both on old or
   const lake=sites[0], camera={center:lake.center,zoom:13,bearing:0,pitch:0};
   for (const layers of ['both','ground','lake','none']) {
     const hash=viewHash(camera,lake,false,layers);
-    assert.deepEqual(parseView(hash),{camera,lake,terrain:false,layers});
+    assert.deepEqual(parseView(hash),{camera,lake,terrain:false,layers,names:true,relief:'auto'});
     assert.equal(hash.includes('&layers='),layers!=='both');
   }
   assert.equal(parseView('#13/39.72/140.66&layers=unknown').layers,'both');
 });
 
+test('shared links restore overlay and relief with any terrain selection and omit defaults',()=>{
+  const lake=sites[0];
+  const camera={center:[140.66195,39.720359],zoom:13.05,bearing:-15,pitch:44};
+  for (const layers of ['both','ground','lake','none']) {
+    for (const terrain of [false,true]) for (const names of [false,true]) {
+      for (const relief of ['auto','weak','normal','strong','off']) {
+        const hash=viewHash(camera,lake,terrain,layers,{names,relief});
+        assert.deepEqual(parseView(hash),{camera,lake,terrain,layers,names,relief});
+        assert.equal(hash.includes('&names='),!names);
+        assert.equal(hash.includes('&relief='),relief!=='auto');
+      }
+    }
+  }
+  const original='#13.05/39.720359/140.66195/-15/44';
+  const defaults=parseView(original);
+  assert.equal(viewHash(camera,defaults.lake,true),original);
+  for (const extra of ['&names=2&relief=high','&names=&relief=','&names=1&relief=auto']) {
+    assert.deepEqual(parseView(original+extra),defaults);
+  }
+  assert.deepEqual(parseView(original+'&names=0&relief=invalid'),{...defaults,names:false});
+  assert.deepEqual(parseView(original+'&names=off&relief=off'),{...defaults,relief:'off'});
+});
+
 test('panning away preserves the selected lake and 2D mode',()=>{
   const camera={center:[140.66195,39.720359],zoom:16.5,bearing:32,pitch:0};
   const lake=sites[0];
-  assert.deepEqual(parseView(viewHash(camera,lake,false)),{camera,lake,terrain:false,layers:'both'});
+  assert.deepEqual(parseView(viewHash(camera,lake,false)),{camera,lake,terrain:false,layers:'both',names:true,relief:'auto'});
   assert.equal(parseView('#13/39.720359/140.66195').lake.name,'田沢湖');
   assert.equal(parseView('#9/39.720359/140.66195').camera.zoom,9);
   for (const bad of ['#%zz','#13//140','#13/NaN/140','#8.9/39/140','#17.1/39/140','#13/39/140/0/90','#13/39/10']) {
