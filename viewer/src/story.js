@@ -8,7 +8,7 @@ export const storyFor = lake => stories[lake.prefecture+'/'+lake.name];
 export function storyView(lake,step,width,height,area) {
   const {a,b}=storyFor(lake);
   const overview=fitLake({bounds:lake.bounds,center:lake.center,
-    width,height,area,bearing:0,pitch:0,maxDepth:0});
+    width,height,area,bearing:0,pitch:0,maxDepth:lake.maxDepth});
   if (step===0) return {...overview,bearing:0,pitch:0};
 
   // At the two stops show a local detail, scaled to the length of the route.

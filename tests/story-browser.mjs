@@ -10,12 +10,14 @@ export async function checkStory(page,hash) {
   const open=target=>page.evaluate(value=>{location.hash=value},target);
   const camera=()=>page.evaluate(()=>{
     const {map}=window.maps;
-    return [map.getCenter().toArray(),map.getZoom(),map.getPitch(),map.getBearing(),map.getPadding()];
+    const values=[...map.getCenter().toArray(),map.getZoom(),map.getPitch(),map.getBearing()];
+    return [values.map(n=>n.toFixed(8)),map.getPadding()];
   });
   async function at(point) {
-    await page.waitForFunction(p=>{
+    await page.waitForFunction(([lng,lat])=>{
       const {map}=window.maps;
-      return !map.isMoving() && map.getCenter().distanceTo(p)<0.1;
+      const center=map.getCenter();
+      return !map.isMoving() && Math.abs(center.lng-lng)<1e-7 && Math.abs(center.lat-lat)<1e-7;
     },point);
   }
   async function closed() {
@@ -62,6 +64,7 @@ export async function checkStory(page,hash) {
     assert.ok(Object.values(layout).every(Boolean));
     await next.tap();
     await at(a);
+    assert.ok(await page.isVisible('.story-pin.current'));
     assert.equal(await page.locator('.story-pin.current').textContent(),'A');
     if (width===390) {
       await page.locator('#sources-open').tap();
@@ -78,6 +81,7 @@ export async function checkStory(page,hash) {
     }
     await next.tap();
     await at(b);
+    assert.ok(await page.isVisible('.story-pin.current'));
     assert.equal(await page.locator('.story-pin.current').textContent(),'B');
     assert.equal(view(),hash);
     await next.tap();

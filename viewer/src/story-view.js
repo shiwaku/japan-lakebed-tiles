@@ -11,6 +11,7 @@ export function mountStory(map,currentLake,readTile,begin) {
   const content=panel.querySelector('.story-content');
   const markers=[];
   let lake, story, step, restore, request;
+  let frame;
   map.once('style.load',()=>{ start.disabled=false; });
 
   function focusStop(animate) {
@@ -21,6 +22,10 @@ export function mountStory(map,currentLake,readTile,begin) {
       right:controls.bottom>box.top?Math.min(box.width/3,box.right-controls.left+12):16,
       bottom:Math.min(box.height/2,Math.max(40,footer.offsetHeight)+12)};
     if (box.width<=area.left+area.right || box.height<=area.top+area.bottom) return;
+    const credits=footer.getBoundingClientRect();
+    frame={width:box.width,height:box.height,
+      navLeft:controls.left-box.left,navBottom:controls.bottom-box.top,
+      creditsLeft:credits.left-box.left,creditsTop:credits.top-box.top};
     const view=storyView(lake,step,box.width,box.height,area);
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       map.easeTo({...view,duration:700});
@@ -29,10 +34,16 @@ export function mountStory(map,currentLake,readTile,begin) {
   const resize=()=>focusStop(false);
 
   function placeLabels() {
-    // A short segment can be smaller than a pin on a lake-wide overview.
-    const crowded=map.project(story.a).dist(map.project(story.b))<36;
+    if (!frame) return;
+    const {width,height,navLeft,navBottom,creditsLeft,creditsTop}=frame;
+    const pins=[map.project(story.a),map.project(story.b)];
+    const crowded=pins[0].dist(pins[1])<36;
     markers.forEach((marker,i)=>{
-      marker.getElement().hidden=crowded && step!==i+1;
+      // The other end of the line can lie beyond a close-up or behind the controls.
+      const {x,y}=pins[i];
+      const clipped=x<16 || y<16 || x>width-16 || y>height-16 ||
+        (x>navLeft-16 && y<navBottom+16) || (x>creditsLeft-16 && y>creditsTop-16);
+      marker.getElement().hidden=clipped || (crowded && i!==(step===2?1:0));
     });
   }
   function show(index,animate=true) {
@@ -42,7 +53,10 @@ export function mountStory(map,currentLake,readTile,begin) {
     el('title').textContent=title;
     el('text').textContent=text;
     panel.querySelectorAll('.story-progress i').forEach((bar,i)=>bar.classList.toggle('filled',i<=step));
-    markers.forEach((marker,i)=>marker.getElement().classList.toggle('current',i+1===step));
+    markers.forEach((marker,i)=>{
+      marker.getElement().classList.toggle('current',i+1===step);
+      el(i?'b':'a').parentElement.classList.toggle('current',i+1===step);
+    });
     prev.disabled=step===0;
     const final=step===story.chapters.length-1;
     next.querySelector('span').textContent=final?'地図に戻る':'次へ';
@@ -104,6 +118,7 @@ export function mountStory(map,currentLake,readTile,begin) {
     section(request.signal);
     show(0,false);
     map.on('move',placeLabels);
+    map.on('idle',placeLabels);
     map.on('resize',resize);
     placeLabels();
     next.focus({preventScroll:true});
@@ -113,6 +128,7 @@ export function mountStory(map,currentLake,readTile,begin) {
     if (panel.hidden) return;
     request.abort();
     map.off('move',placeLabels);
+    map.off('idle',placeLabels);
     map.off('resize',resize);
     map.stop();
     for (const marker of markers) marker.remove();

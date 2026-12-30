@@ -132,8 +132,8 @@
         </div>
         <p id="story-text"></p>
       </div>
-      <figure id="story-profile">
-        <figcaption>水深の変化<span id="story-distance"></span></figcaption>
+      <figure id="story-profile" aria-label="AからBまでの水深の変化">
+        <figcaption><span>水深の変化</span><span id="story-distance"></span></figcaption>
         <div id="story-data" hidden>
           <div class="story-depths">
             <span><b>A</b><span id="story-a"></span></span>
@@ -148,11 +148,10 @@
             <path id="story-fill" fill="url(#story-water)"/>
             <path id="story-line" stroke="#125383" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>
           </svg>
-          <small>水深方向を拡大して表示</small>
         </div>
         <p id="story-status" role="status"></p>
       </figure>
-      <p id="story-source"></p>
+      <p class="story-caption"><span id="story-source"></span><span>水深は縦に拡大</span></p>
     </div>
     <div class="story-actions">
       <button id="story-prev" type="button">

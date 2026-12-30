@@ -15,7 +15,7 @@
   border-right: 1px solid var(--line);
   background: white;
 }
-.story-content { overflow: auto; overscroll-behavior: contain; padding: var(--inset) }
+.story-content { flex: 1; overflow: auto; overscroll-behavior: contain; padding: var(--inset) }
 .story-meta, .story-heading, .story-actions, #story-profile figcaption, .story-depths, .story-depths > span {
   display: flex;
   align-items: center;
@@ -70,14 +70,15 @@
   pointer-events: none;
   font-size: 14px;
 }
+.story-depths .current b { box-shadow: 0 0 0 2px white, 0 0 0 4px var(--pin) }
 .story-pin.current { box-shadow: 0 0 0 3px var(--pin), 0 1px 8px #08253399 }
 .guiding #map .maplibregl-control-container { z-index: 2 }
 .guiding #map .maplibregl-ctrl-bottom-right { max-width: calc(100% - 116px) }
 #story-data svg { display: block; width: 100%; height: 86px; border-top: 1px solid #77b8c6 }
-#story-data small, #story-status, #story-source { display: block; color: var(--muted); font-size: 12px }
-#story-data small { margin-top: 4px; text-align: right }
+#story-status, .story-caption { color: var(--muted); font-size: 12px }
 #story-status:not(:empty) { margin-top: 8px }
-#story-source { margin-top: 10px }
+.story-caption { display: flex; justify-content: space-between; flex-wrap: wrap; margin-top: 10px }
+#story-profile:has(#story-data[hidden]) + .story-caption span:last-child { display: none }
 .story-actions {
   padding: 16px var(--inset);
   border-top: 1px solid var(--line);
@@ -87,7 +88,7 @@
 #story-replay { color: var(--accent); border-color: transparent }
 #story-next { min-width: 6.5em }
 
-@media (max-width: 370px), (max-height: 500px) and (max-width: 665px) {
+@media (max-width: 385px), (max-height: 500px) and (max-width: 700px) {
   .toolbar #sources-open svg, .toolbar #story-start svg { display: none }
 }
 @media (max-width: 740px), (max-height: 600px) {
@@ -98,10 +99,17 @@
   .story-progress i { height: 3px }
   #story-title { font-size: 15px }
   #story-text { font-size: 14px; line-height: 1.55; margin-top: 6px }
-  #story-profile { margin-top: 10px; padding: 8px 12px; font-size: 13px }
-  .story-depths { margin-block: 4px }
-  #story-data svg { height: 50px }
-  #story-data small, #story-source { font-size: 11px; margin-top: 3px }
+  #story-profile { position: relative; margin-top: 9px; padding: 8px 12px; font-size: 13px }
+  #story-profile figcaption:has(+ #story-data:not([hidden])) {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    line-height: 21px;
+  }
+  #story-profile figcaption:has(+ #story-data:not([hidden])) span:first-child { display: none }
+  .story-depths { margin-block: 0 6px }
+  #story-data svg { height: 48px }
+  .story-caption { font-size: 11px; margin-top: 3px }
   .story-actions { padding-block: 7px; gap: 4px }
   .story-actions button { font-size: 13px; padding: 0 6px }
 }
@@ -113,12 +121,28 @@
     border-right: 0;
     border-top: 1px solid var(--line);
   }
-  .story-content { flex: 1 }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  #story { --inset: 9px }
-  .story-actions { padding-block: 5px }
+  #story { flex-basis: clamp(252px, 44vw, 315px) }
   .story-actions button { padding: 0 4px }
   #story-next { min-width: 5.8em }
   #story-prev svg { display: none }
+}
+@media (max-height: 740px) and (orientation: portrait) and (max-width: 740px),
+       (max-height: 420px) and (orientation: landscape) {
+  #story { --inset: 9px }
+  .story-content { padding-block: 7px }
+  #story-lake { font-size: 16px }
+  .story-progress { margin: 4px 0 5px }
+  #story-title { font-size: 14px }
+  #story-text { font-size: 13px; line-height: 1.45; margin-top: 3px }
+  #story-profile { padding: 5px 8px; margin-top: 6px; font-size: 12px }
+  #story-profile figcaption { font-size: 11px }
+  .story-depths { gap: 2px }
+  .story-depths > span { gap: 3px }
+  #story-data svg { height: 34px }
+  .story-actions { padding-block: 4px }
+}
+@media (max-width: 740px) and (orientation: portrait) and (max-height: 650px) {
+  #story { flex-basis: 50% }
 }
