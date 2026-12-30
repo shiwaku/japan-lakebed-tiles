@@ -12,11 +12,13 @@ import {
 } from './lake.js'
 import { mountPale } from './names.js'
 import { mountProfile } from './profile-view.js'
+import { mountStory } from './story-view.js'
 import { mapCredits, mountSources } from './sources'
 import { createReadout } from './readout'
 import { legend } from './legend'
 import './pwa.js'
 import './style.css'
+import './story.css'
 
 const lake = document.querySelector<HTMLSelectElement>('#lake')!
 const ground = document.querySelector<HTMLInputElement>('#ground')!
@@ -285,7 +287,9 @@ map.on('resize', keepTargetVisible)
 // Fit after all controls are mounted. A shared camera must never be re-fitted.
 if (!camera) frameLake(defaultAngle)
 map.on('move', () => readout.inspect(map))
+let guiding = false
 function saveView() {
+  if (guiding) return
   const hash = viewHash({
     center: map.getCenter().toArray(), zoom: map.getZoom(),
     bearing: map.getBearing(), pitch: map.getPitch(),
@@ -365,10 +369,46 @@ readout.refit.onclick = () => {
   selectLake()
   map.getCanvas().focus({ preventScroll: true })
 }
+// Guide cameras and temporary layers must not overwrite the user's map link.
+function beginStory() {
+  map.stop()
+  const previous = {
+    center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(),
+    pitch: map.getPitch(), padding: { ...centered, ...map.getPadding() },
+  }
+  const fitted = fit
+  const hadLakebed = lakebed.checked
+  const was3D = terrain.checked
+  guiding = true
+  fit = undefined
+  lakebed.checked = terrain.checked = true
+  if (!hadLakebed) applyLayers()
+  else if (!was3D) applyTerrain()
+
+  return (restore: boolean) => {
+    if (restore) {
+      lakebed.checked = hadLakebed
+      terrain.checked = was3D
+      if (!hadLakebed) applyLayers()
+      else if (!was3D) applyTerrain()
+      fit = fitted
+      positionTarget(previous.padding)
+      jumpCamera(map, previous)
+      keepTargetVisible()
+      readout.inspect(map)
+    }
+    guiding = false
+    if (restore) saveView()
+  }
+}
+const closeStory = mountStory(map, currentLake,
+  (x: number, y: number, signal: AbortSignal) => protocol.profileTile('lake', x, y, signal), beginStory)
+
 window.addEventListener('hashchange', event => {
   // Closing a profile can resize the map and save the old view over location.hash.
   const view = parseView(new URL(event.newURL).hash)
   if (!view) return
+  closeStory(false)
   lake.value = String(sites.indexOf(view.lake))
   const terrainChanged = terrain.checked !== view.terrain
   const namesChanged = names.checked !== view.names

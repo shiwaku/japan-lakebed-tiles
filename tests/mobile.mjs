@@ -7,6 +7,7 @@ import {chromium} from 'playwright-core';
 import {build} from 'vite';
 import {BASE} from '../viewer/src/lake.js';
 import {sites} from '../viewer/src/lakes.js';
+import {checkStory} from './story-browser.mjs';
 
 // Capture both maps in a test-only entry, leaving production globals untouched.
 await build({
@@ -242,6 +243,7 @@ try {
     const sourcePosition = await sourceButton.boundingBox();
     await page.locator('#profile-start').tap();
     await page.waitForSelector('#profile-help');
+    assert.ok(await page.locator('#story-start').isDisabled());
     assert.equal(await page.locator('.panel').isVisible(), false);
     assert.deepEqual(await sourceButton.boundingBox(), sourcePosition);
     assert.equal(await page.locator('#profile-start').getAttribute('aria-expanded'), 'true');
@@ -499,6 +501,7 @@ try {
   await checkLayers(true,true);
   assert.equal(requests.filter(r=>r==='pale').length,1);
 
+  await checkStory(page,hash);
   await context.setOffline(true);
   await page.waitForSelector('#connection button');
   disconnected = true;

@@ -1,0 +1,124 @@
+/* The map fills the space left by the guide, including when the phone turns. */
+.map-layout { flex: 1; min-height: 0; display: flex }
+.map-layout main { min-width: 0 }
+#story-start[aria-expanded=false] .return, #story-start[aria-expanded=true] .book,
+.guiding .panel, .guiding #target, .guiding #profile-start { display: none }
+#story-start[aria-expanded=true] { color: var(--accent); border-color: var(--accent) }
+#story {
+  --inset: 20px;
+  display: flex;
+  flex-direction: column;
+  order: -1;
+  flex: 0 0 clamp(320px, 27vw, 388px);
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: white;
+}
+.story-content { overflow: auto; overscroll-behavior: contain; padding: var(--inset) }
+.story-meta, .story-heading, .story-actions, #story-profile figcaption, .story-depths, .story-depths > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.story-meta { flex-wrap: wrap; gap: 2px 10px }
+#story-lake { font-size: 23px; line-height: 1.3; letter-spacing: .025em }
+#story-area { color: var(--muted); font-size: 13px }
+.story-progress { display: flex; gap: 4px; margin: 16px 0 24px }
+.story-progress i { flex: 1; height: 4px; background: #dceae8; border-radius: 2px }
+.story-progress .filled { background: var(--accent) }
+#story-step {
+  flex: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--soft);
+}
+#story-title { font-size: 17px; line-height: 1.45; text-wrap: pretty }
+#story-text { margin-top: 12px; line-height: 1.85; font-size: 15px }
+#story-profile {
+  margin: 22px 0 0;
+  border-radius: 12px;
+  background: #f2f8fa;
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#story-profile figcaption, .story-depths { justify-content: space-between; font-weight: 650 }
+#story-distance { color: var(--muted); font-size: 12px; font-weight: 500 }
+.story-depths { margin-block: 14px 6px }
+.story-depths > span { gap: 5px }
+.story-depths > span:last-child { flex-direction: row-reverse }
+.story-depths b, .story-pin {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  font: bold 12px system-ui;
+  color: white;
+  background: #164a84;
+}
+.story-depths > span:last-child b, .story-pin.end { background: #07716c }
+.story-pin {
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  border: 2px solid white;
+  box-shadow: 0 1px 6px #082533aa;
+  pointer-events: none;
+  font-size: 14px;
+}
+.story-pin.current { box-shadow: 0 0 0 3px var(--pin), 0 1px 8px #08253399 }
+.guiding #map .maplibregl-control-container { z-index: 2 }
+.guiding #map .maplibregl-ctrl-bottom-right { max-width: calc(100% - 116px) }
+#story-data svg { display: block; width: 100%; height: 86px; border-top: 1px solid #77b8c6 }
+#story-data small, #story-status, #story-source { display: block; color: var(--muted); font-size: 12px }
+#story-data small { margin-top: 4px; text-align: right }
+#story-status:not(:empty) { margin-top: 8px }
+#story-source { margin-top: 10px }
+.story-actions {
+  padding: 16px var(--inset);
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+}
+.story-actions button { min-height: 44px; padding: 0 8px; gap: 3px }
+#story-replay { color: var(--accent); border-color: transparent }
+#story-next { min-width: 6.5em }
+
+@media (max-width: 370px), (max-height: 500px) and (max-width: 665px) {
+  .toolbar #sources-open svg, .toolbar #story-start svg { display: none }
+}
+@media (max-width: 740px), (max-height: 600px) {
+  #story { --inset: 12px; flex-basis: clamp(240px, 42vw, 306px) }
+  #story-lake { font-size: 18px }
+  #story-area, #story-step { font-size: 12px }
+  .story-progress { margin: 6px 0 10px }
+  .story-progress i { height: 3px }
+  #story-title { font-size: 15px }
+  #story-text { font-size: 14px; line-height: 1.55; margin-top: 6px }
+  #story-profile { margin-top: 10px; padding: 8px 12px; font-size: 13px }
+  .story-depths { margin-block: 4px }
+  #story-data svg { height: 50px }
+  #story-data small, #story-source { font-size: 11px; margin-top: 3px }
+  .story-actions { padding-block: 7px; gap: 4px }
+  .story-actions button { font-size: 13px; padding: 0 6px }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  .map-layout { flex-direction: column }
+  #story {
+    order: 1;
+    flex-basis: min(45%, 362px);
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+  .story-content { flex: 1 }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #story { --inset: 9px }
+  .story-actions { padding-block: 5px }
+  .story-actions button { padding: 0 4px }
+  #story-next { min-width: 5.8em }
+  #story-prev svg { display: none }
+}
