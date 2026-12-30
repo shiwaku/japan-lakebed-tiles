@@ -22,6 +22,7 @@ function marker(map,point,label) {
 
 export function mountProfile(map,readTile,available) {
   const dock=document.getElementById('profile');
+  const story=document.getElementById('story-start');
   const canvas=el('canvas'), start=el('start'), help=el('help');
   const points=[], markers=[];
   let request,rows,stats,plot,cursor,index;
@@ -58,6 +59,7 @@ export function mountProfile(map,readTile,available) {
     if(dock.hidden) return;
     reset();
     dock.hidden=true;
+    story.disabled=false;
     start.setAttribute('aria-expanded','false');
     document.body.classList.remove('profiling');
     map.getCanvas().style.cursor='';
@@ -70,6 +72,7 @@ export function mountProfile(map,readTile,available) {
     reset();
     start.setAttribute('aria-expanded','true');
     dock.hidden=false;
+    story.disabled=true;
     document.body.classList.add('profiling');
     map.resize();
     el('close').focus({preventScroll:true});

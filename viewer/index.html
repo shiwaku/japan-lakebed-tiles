@@ -23,6 +23,14 @@
         </svg>
         <span>出典<span class="wide">・使用データ</span></span>
       </button>
+      <button id="story-start" type="button" aria-controls="story" aria-expanded="false" aria-label="地形ガイド" disabled>
+        <svg class="book" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+        </svg>
+        <span class="book"><span class="wide">地形</span>ガイド</span>
+        <svg class="return" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        <span class="return">地図に戻る</span>
+      </button>
       <button id="profile-start" class="primary" type="button" disabled aria-controls="profile" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path class="draw" d="M3 4v16h18M6 9l5 7h4l6-11M8 9h9"/>
@@ -32,6 +40,7 @@
       </button>
     </div>
   </header>
+  <div class="map-layout">
   <main aria-label="湖底の3D地図">
     <div id="map"></div>
     <div id="pale" aria-hidden="true"></div>
@@ -109,6 +118,53 @@
       </div>
     </aside>
   </main>
+  <aside id="story" aria-label="地形ガイド" hidden>
+    <div class="story-content">
+      <div class="story-meta">
+        <h2 id="story-lake"></h2>
+        <span id="story-area"></span>
+      </div>
+      <div class="story-progress" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div aria-live="polite" aria-atomic="true">
+        <div class="story-heading">
+          <span id="story-step"></span>
+          <h3 id="story-title"></h3>
+        </div>
+        <p id="story-text"></p>
+      </div>
+      <figure id="story-profile" aria-label="AからBまでの水深の変化">
+        <figcaption>水深の変化</figcaption>
+        <div id="story-data" hidden>
+          <div class="story-depths">
+            <span><b>A</b><span id="story-a"></span></span>
+            <span id="story-distance"></span>
+            <span><b>B</b><span id="story-b"></span></span>
+          </div>
+          <svg viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="story-water" x2="0" y2="1">
+                <stop stop-color="#c9f3f5"/><stop offset="1" stop-color="#2474ac"/>
+              </linearGradient>
+            </defs>
+            <path id="story-fill" fill="url(#story-water)"/>
+            <path id="story-line" stroke="#125383" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>
+          </svg>
+        </div>
+        <p id="story-status" role="status"></p>
+      </figure>
+      <p class="story-caption"><span id="story-source"></span><span>水深は縦に拡大</span></p>
+    </div>
+    <div class="story-actions">
+      <button id="story-prev" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>前へ
+      </button>
+      <button id="story-replay" type="button">視点を戻す</button>
+      <button id="story-next" type="button" class="primary">
+        <span>次へ</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+  </aside>
+  </div>
   <section id="profile" aria-labelledby="profile-title" hidden>
     <div id="profile-inner">
       <header class="profile-actions">
@@ -147,6 +203,8 @@
       <p><a href="https://mapterhorn.com/data-access/" target="_blank" rel="noopener">Mapterhorn Terrain</a>（<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener">原典一覧</a>）の標高を色分けし、陰影を付けています。測定点の「Mapterhorn」は、湖底を合成する前の同じ地点の標高です。</p>
       <h3>淡色地図の地名・道路・等高線など<span id="sources-pale"></span></h3>
       <p>国土地理院の<a href="https://github.com/gsi-cyberjapan/optimal_bvmap" target="_blank" rel="noopener">最適化ベクトルタイル</a>の淡色地図風スタイルを加工し、背景や水面の塗りを除いて湖名・山名を強調しています。等高線や等深線は、地形レイヤーをオフにしても淡色地図に表示されます。</p>
+      <h3>地形ガイドの見どころと断面</h3>
+      <p>国土地理院の湖水深タイルと基準水面標高タイルをもとに、湖ごとに深さを比較できる2地点を選びました。A・Bは見どころの例で、最深点や岸の位置を示すものではありません。断面の水深は広域表示でも元の湖底タイルから求めます。</p>
       <section id="distribution">
         <h3>配信と描画</h3>
         <p id="status"></p>
