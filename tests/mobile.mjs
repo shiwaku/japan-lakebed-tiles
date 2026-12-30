@@ -20,10 +20,26 @@ await build({
         <script type="module">
           import maplibregl from 'maplibre-gl';
           window.maps = {};
+          window.paleStats = {maps:0, tiles:0, sync:0, redraw:0};
+          const register = maplibregl.addProtocol;
+          maplibregl.addProtocol = (name, load) => register(name, name==='gsianno' ? async () => {
+            window.paleStats.tiles++;
+            return {data:new ArrayBuffer(0)};
+          } : load);
           maplibregl.Map = class extends maplibregl.Map {
             constructor(options) {
               super(options);
               window.maps[options.container] = this;
+              if (options.container==='pale') {
+                window.paleStats.maps++;
+                for (const [method,key] of [['jumpTo','sync'],['redraw','redraw']]) {
+                  const original = this[method];
+                  this[method] = (...args) => {
+                    window.paleStats[key]++;
+                    return original.apply(this,args);
+                  };
+                }
+              }
             }
           };
         </script>`),
@@ -246,13 +262,17 @@ try {
     assert.ok(await page.locator('#relief').isVisible());
     await page.locator('#key summary').tap();
     await page.locator('#relief').selectOption('weak');
+    assert.equal(new URL(page.url()).hash, hash+'&relief=weak');
     await page.locator('#names').uncheck();
+    assert.equal(new URL(page.url()).hash, hash+'&names=0&relief=weak');
     assert.equal(await page.locator('#pale').isVisible(), false);
     assert.equal(await creditText.isVisible(), false);
     await checkSources({pale:'オフ'});
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     await page.locator('#names').check();
     assert.ok(await page.locator('#pale').isVisible());
+    assert.equal(new URL(page.url()).hash, hash+'&relief=weak');
+    await page.locator('#relief').selectOption('auto');
     await toggle.tap();
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(new URL(page.url()).hash, hash);
@@ -363,6 +383,7 @@ try {
   page.on('request',r=>{
     if (r.url().startsWith(BASE+'/')) requests.push('ground');
     if (r.url().endsWith('/jp-gsi-lakebed.pmtiles')) requests.push('lake');
+    if (/\/(pale\.json|optimal_bvmap-v1\.pmtiles)$/.test(r.url())) requests.push('pale');
   });
   async function checkLayers(ground,lakebed) {
     const active=ground || lakebed;
@@ -374,7 +395,8 @@ try {
     await page.waitForFunction(active=>{
       const {map,pale}=window.maps ?? {};
       if (!map?.getSource('transect') || !pale?.getSource('v')) return false;
-      if (!active) return !map.getTerrain() && !pale.getTerrain();
+      if (!active) return !map.getTerrain() && !pale.getTerrain() &&
+        !map.getSource('dem') && !pale.getSource('dem');
       return [map,pale].every(m=>m.getSource('dem')?.tiles?.length) &&
         document.querySelector('#status').textContent.startsWith('測定点　');
     },active);
@@ -387,7 +409,7 @@ try {
     for(const id of ['#baseHeight','#ground-ramp']) assert.equal(await page.isVisible(id),ground,id);
     for(const id of ['#height','#depth','#lake-ramp']) assert.equal(await page.isVisible(id),lakebed,id);
     assert.equal(await page.isVisible('#key'),active);
-    const urls=await page.evaluate(()=>Object.values(window.maps).map(m=>m.getSource('dem')?.tiles[0]??null));
+    const urls=await page.evaluate(()=>Object.values(window.maps).map(m=>m.getSource('dem')?.tiles?.[0]??null));
     assert.deepEqual(urls,Array(2).fill(mode?'lakebed://'+mode+'/{z}/{x}/{y}':null));
     await checkSources({ground:ground?'オン':'オフ',lakebed:lakebed?'オン':'オフ'});
   }
@@ -415,6 +437,67 @@ try {
   await open(hash);
   await page.waitForFunction(()=>document.querySelector('#ground').checked);
   await checkLayers(true,true);
+
+  // A direct link with labels off must skip even the style fetch. Restore
+  // controls, attribution and the raster URL without waiting for a manual pan.
+  await page.goto('about:blank');
+  requests.length=0;
+  const hidden=hash+'&names=0&relief=strong';
+  await page.goto(root+hidden);
+  async function checkDisplay(expected,names,relief) {
+    await page.waitForFunction(([expected,names,relief])=>
+      location.hash===expected && document.querySelector('#names').checked===names &&
+      document.querySelector('#relief').value===relief &&
+      // MapLibre exposes the replacement source before its tile list is ready.
+      window.maps?.map?.getSource('tint')?.tiles?.[0]?.includes('?relief='+relief+'&'),
+      [expected,names,relief]);
+    assert.equal(await page.isVisible('#pale'),names);
+  }
+  await checkDisplay(hidden,false,'strong');
+  await checkSources({pale:'オフ'});
+  assert.equal(requests.includes('pale'),false);
+  const stats=()=>page.evaluate(()=>window.paleStats);
+  assert.deepEqual(await stats(),{maps:0,tiles:0,sync:0,redraw:0});
+  await open(hash);
+  await checkDisplay(hash,true,'auto');
+  await page.waitForFunction(()=>window.paleStats.tiles>0);
+  await checkSources();
+
+  // Change camera, viewport, terrain and relief while hidden. No work should
+  // reach the overlay until re-enabled. Only one map and one sync per move
+  // should remain after toggling repeatedly.
+  await page.locator('#names').uncheck();
+  const paused=await stats();
+  const changed='#14.05/39.75/140.78/-15/0&terrain=0&layers=ground';
+  await open(changed+'&names=0&relief=off');
+  await checkDisplay(changed+'&names=0&relief=off',false,'off');
+  await page.setViewportSize({width:960,height:640});
+  await checkSources({pale:'オフ',lakebed:'オフ'});
+  assert.deepEqual(await stats(),paused);
+  await page.locator('#names').check();
+  await checkDisplay(changed+'&relief=off',true,'off');
+  await page.waitForFunction(()=> {
+    const {map,pale}=window.maps;
+    return pale.getSource('dem')?.tiles?.[0]?.includes('://base/') && !pale.getTerrain() &&
+      pale.getZoom()===map.getZoom() && pale.getBearing()===map.getBearing() &&
+      pale.getPitch()===map.getPitch() && pale.getCenter().distanceTo(map.getCenter())<0.01 &&
+      pale.getCanvas().width===map.getCanvas().width && pale.getCanvas().height===map.getCanvas().height;
+  });
+  await page.waitForFunction(before=>window.paleStats.tiles>before,paused.tiles);
+  const moved=await page.evaluate(()=>{
+    const names=document.querySelector('#names');
+    for (let i=0;i<3;i++) { names.click(); names.click(); }
+    const {sync,redraw}=window.paleStats;
+    window.maps.map.jumpTo({center:[140.781,39.75]}).redraw();
+    return [window.paleStats.maps,window.paleStats.sync-sync,window.paleStats.redraw-redraw];
+  });
+  assert.deepEqual(moved,[1,1,1]);
+  await open(hash+'&names=0&relief=normal');
+  await checkDisplay(hash+'&names=0&relief=normal',false,'normal');
+  await open(hash+'&names=unknown&relief=unknown');
+  await checkDisplay(hash,true,'auto');
+  await checkLayers(true,true);
+  assert.equal(requests.filter(r=>r==='pale').length,1);
 
   await context.setOffline(true);
   await page.waitForSelector('#connection button');

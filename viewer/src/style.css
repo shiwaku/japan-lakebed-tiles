@@ -91,7 +91,7 @@ button:hover:enabled, #sources-close:hover { background: var(--soft) }
 #profile-start { width: calc(3em + 50px) }
 main { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e7f0ed }
 #map, #pale { position: absolute; inset: 0 }
-#pale { pointer-events: none; mix-blend-mode: multiply }
+#pale { pointer-events: none }
 #map .maplibregl-control-container {
   position: absolute;
   inset: 0;

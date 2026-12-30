@@ -89,6 +89,7 @@ export async function toPng(bytes) {
 export const LAKE_ZOOM=13, MAX_DEM_ZOOM=16;
 // Below Z13 the static lakebed is reduced in the browser for the overview.
 export const MIN_ZOOM=9;
+export const RELIEF_MODES=['auto','weak','normal','strong','off'];
 
 // Average one Z13 tile into its cell of an overview tile. Only valid pixels
 // count, and a cell needs at least half its area so shorelines do not grow.
@@ -277,7 +278,7 @@ export function createProtocol({read = readImage, encode = toPng, base = BASE,
     const params=new URLSearchParams(query);
     const bounds=params.get('range');
     const relief=params.get('relief') || 'auto';
-    if (!['auto','weak','normal','strong','off'].includes(relief)) throw Error('陸域の陰影が不正です');
+    if (!RELIEF_MODES.includes(relief)) throw Error('陸域の陰影が不正です');
     const ranges=bounds ? bounds.split(',').map(Number) : null;
     if (ranges && (ranges.length!==4 || !ranges.every(Number.isFinite) ||
         ranges[0]>=ranges[1] || ranges[2]>=ranges[3])) throw Error('段彩の範囲が不正です');
